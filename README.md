@@ -22,7 +22,7 @@ Diseñado para ser **100% agnóstico al proveedor de IA**, altamente extensible 
 - **💾 Memoria Persistente:** Por defecto usa SQLite con FTS5 en `.harness/memory.db`. `summary.md` solo se genera en los backends `files` y `fanout`.
 - **🚀 Streaming en Tiempo Real:** `AgentLoop.stream` emite eventos `AgentEvent` (`text_chunk`, `tool_start`, `tool_end`, `result`, `error`) y la TUI renderiza el texto token por token.
 - **🖼️ Multimodalidad:** Soporte para arrastrar y pegar imágenes (codificadas en Base64) que el LLM puede analizar.
-- **💻 TUI con Textual:** Una interfaz moderna con temas oscuros, autocompletado, peticiones de permiso por chat, panel de debug (F1) y barra de adjuntos.
+- **💻 TUI con Textual:** Una interfaz moderna con temas oscuros, autocompletado, peticiones de permiso por chat y una barra interactiva que se responde con las flechas y `y`/`a`/`n` sin copiar identificadores, panel de debug (F1) y barra de adjuntos.
 - **🧪 100% de Cobertura:** Suite de tests robusta con `pytest` y `textual.pilot`.
 - **💰 Telemetría de Costes:** Calcula el coste real en USD de cada llamada usando la API del proveedor (OpenRouter) o un JSON manual (OpenAI/Groq). Caché configurable por `.env`.
 - **🔍 Búsqueda Semántica:** Backend de memoria vectorial (`sqlite-vec` + `fastembed`). Encuentra recuerdos por significado, no por palabra exacta.
@@ -246,17 +246,18 @@ Los hooks `command` reciben el evento como JSON por stdin con timeout de `TOOL_T
 
 ## 🛡️ El Guardián de Seguridad (Permission Gate)
 
-Si el agente intenta ejecutar una herramienta sensible, la llamada se detiene y se encola una petición con un `requestID` y el `sessionID` de quien la pide (`main`, `a2a:<agente>`, `delegate:<nombre>` o `hook:agent`). El chat avisa del `requestID`, la firma y los argumentos (con el **diff** cuando aplica), y el panel de debug (F1) lista las peticiones pendientes. El trabajo del subagente queda esperando, pero el resto de la TUI sigue usable y puedes responder sin cancelar al padre:
+Si el agente intenta ejecutar una herramienta sensible, la llamada se detiene y se encola una petición con un `requestID` y el `sessionID` de quien la pide (`main`, `a2a:<agente>`, `delegate:<nombre>` o `hook:agent`). El chat avisa, el panel de debug (F1) lista la cola y una barra abajo muestra la petición seleccionada con su sesión, herramienta, firma y diff. El trabajo del subagente queda esperando, pero el resto de la TUI sigue usable y puedes responder sin cancelar al padre:
 
 ```text
-🔐 Permiso pendiente `req-8af2b66a` · sesión `a2a:analyst` · `bash` → `bash:ls`.
-   Responde con `/permissions reply req-8af2b66a once|always|reject`.
+🔐 1/2 · a2a:analyst · bash: bash:ls · diff: --- a/nota.txt
+   ↑/↓ elegir · y: once · a: always · n: reject · Ctrl+P enfoca
 ```
 
-- `/permissions pending` muestra las peticiones en cola con su sesión y su firma.
-- `/permissions reply <requestID> once` (o `y`) permite solo esa llamada; no guarda nada.
-- `/permissions reply <requestID> always` (o `a`) guarda la firma **literal** en `.harness/permissions.json` (o `DATA_DIR/permissions.json`) y persiste entre sesiones: aprobar `bash:grep *.log` no autoriza `bash:grep secrets.log`.
-- `/permissions reply <requestID> reject` (o `n`) deniega esa petición y cierra todas las pendientes de la misma sesión; el subagente recibe un `deny` y no vuelve a preguntar en esa sesión.
+- `Ctrl+P` enfoca la barra (la paleta de comandos pasa a `Ctrl+Shift+P`); `↑`/`↓` eligen la petición.
+- `y` permite solo la petición seleccionada; no guarda nada.
+- `a` guarda la firma **literal** en `.harness/permissions.json` (o `DATA_DIR/permissions.json`) y persiste entre sesiones: aprobar `bash:grep *.log` no autoriza `bash:grep secrets.log`.
+- `n` deniega la petición seleccionada y cierra todas las pendientes de la misma sesión; el subagente recibe un `deny` y no vuelve a preguntar en esa sesión.
+- `/permissions pending` muestra las mismas peticiones en el chat; `/permissions reply <requestID> once|always|reject` sigue disponible para scripts y para quien prefiera escribir el comando. Las respuestas de la barra y del comando pasan por el mismo `PermissionBroker`.
 
 Un `deny` configurado gana siempre, incluso a una firma guardada con `always`. En background o headless no hay cliente que responda: la petición queda pendiente o se rechaza según la política, pero nunca se aprueba automáticamente.
 

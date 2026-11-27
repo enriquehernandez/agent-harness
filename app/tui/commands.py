@@ -134,6 +134,9 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
             "| `Ctrl + L` | Limpiar todo el historial del chat |\n"
             "| `Ctrl + Q` | Salir de la aplicación |\n"
             "| `F1` | Alternar panel de debug |\n"
+            "| `Ctrl + P` | Enfocar la barra de permisos pendientes |\n"
+            "| `↑` / `↓` | Elegir petición en la barra de permisos |\n"
+            "| `y` / `a` / `n` | Responder once / always / reject desde la barra |\n"
             "| `Enter` | Enviar el mensaje o comando |\n"
         )
         await app.write_to_chat(shortcuts, type="agent")

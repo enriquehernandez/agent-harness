@@ -31,6 +31,7 @@ from app.tui.suggester import SkillSuggester, CombinedSuggester
 from app.core.logger import logger, get_debug_events
 from app.tui.debug_screen import DebugDetailScreen
 from app.tui.widgets.file_aware_input import FileAwareInput
+from app.tui.widgets.permission_bar import PermissionBar
 from app.tui.modals.permission import PermissionModal
 
 # 🔥 Importamos el Crítico
@@ -38,11 +39,14 @@ from app.tools.critic import CriticTool
 
 
 class AgentHarnessApp(App):
+    # Ctrl+P reservado para enfocar los permisos; la paleta usa Ctrl+Shift+P.
+    COMMAND_PALETTE_BINDING = "ctrl+shift+p"
     BINDINGS = [
         ("ctrl+q", "quit", "Salir"),
         ("ctrl+l", "clear_chat", "Limpiar Chat"),
         ("ctrl+u", "clear_input", "Limpiar Input"),
         ("f1", "toggle_debug", "Toggle Debug Panel"),
+        ("ctrl+p", "focus_permissions", "Enfocar permisos"),
     ]
 
     CSS = """
@@ -65,10 +69,14 @@ class AgentHarnessApp(App):
     #permission-list { height: 30%; background: transparent; }
     .debug-item { padding: 0 1; }
     .debug-item:hover { background: #21262d; }
-    #input-container { dock: bottom; height: 6; padding: 0 2; background: #0d1117; border-top: solid #30363d; align: center middle; }
+    #bottom-dock { dock: bottom; height: auto; }
+    #input-container { height: 6; padding: 0 2; background: #0d1117; border-top: solid #30363d; align: center middle; }
     #attachments-bar { height: 2; width: 100%; background: #161b22; border-bottom: solid #30363d; padding: 0 1; display: none; color: #58a6ff; text-style: italic; }
     #input-box { width: 100%; height: 3; border: round #30363d; background: #161b22; }
     #input-box:focus { border: round #58a6ff; }
+    #permission-bar { height: auto; max-height: 4; background: #161b22; border-top: solid #30363d; padding: 0 1; display: none; }
+    #permission-bar:focus { border-top: solid #58a6ff; background: #21262d; }
+    #permission-bar-text { width: 100%; color: #c9d1d9; }
     """
 
     def __init__(self):
@@ -104,9 +112,11 @@ class AgentHarnessApp(App):
                 yield Tree("🤖 Flujo de Agentes", id="agent-flow-tree")
                 yield Label("🔐 Peticiones pendientes", id="permission-header")
                 yield ListView(id="permission-list")
-        with Vertical(id="input-container"):
-            yield Static("", id="attachments-bar")
-            yield FileAwareInput(placeholder="Escribe tu mensaje... (Ctrl+U para limpiar)", id="input-box")
+        with Vertical(id="bottom-dock"):
+            yield PermissionBar(id="permission-bar")
+            with Vertical(id="input-container"):
+                yield Static("", id="attachments-bar")
+                yield FileAwareInput(placeholder="Escribe tu mensaje... (Ctrl+U para limpiar)", id="input-box")
 
     async def on_mount(self) -> None:
         await self.initialize_agent()
@@ -394,12 +404,24 @@ class AgentHarnessApp(App):
         await self.write_to_chat(
             f"🔐 **Permiso pendiente** `{request.request_id}` · "
             f"sesión `{request.session_id}` · `{request.tool_name}` → "
-            f"`{request.signature}`. Responde con "
-            f"`/permissions reply {request.request_id} once|always|reject`.",
+            f"`{request.signature}`. `Ctrl+P` → ↑/↓ y `y`/`a`/`n`, "
+            f"o `/permissions reply {request.request_id} once|always|reject`.",
             type="system",
         )
+        await self._refresh_permission_bar()
         if self.debug_mode:
             await self._refresh_debug_list()
+
+    async def _refresh_permission_bar(self) -> None:
+        await self.query_one("#permission-bar", PermissionBar).refresh_requests()
+
+    async def action_focus_permissions(self) -> None:
+        bar = self.query_one("#permission-bar", PermissionBar)
+        if not bar.requests:
+            await self.write_to_chat("No hay peticiones pendientes.", type="system")
+            return
+        await bar.refresh_requests()
+        bar.focus()
 
     @work(group="permissions", exclusive=False)
     async def process_permission_command(self, command: str) -> None:
@@ -410,6 +432,8 @@ class AgentHarnessApp(App):
                                  get_llm(self.state["provider"]), self)
         except Exception as e:
             await self.write_to_chat(f"❌ Error en comando: {e}", type="system")
+        finally:
+            await self._refresh_permission_bar()
 
     async def action_toggle_debug(self) -> None:
         self.debug_mode = not self.debug_mode

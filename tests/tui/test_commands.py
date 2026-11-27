@@ -182,7 +182,10 @@ async def test_cmd_reload_tools_disconnects_mcp_clients(mock_app, ctx):
 @pytest.mark.asyncio
 async def test_cmd_shortcuts(mock_app, ctx):
     assert await handle_command("/shortcuts", ctx, {}, None, mock_app) is True
-    assert "Atajos de Teclado" in mock_app.write_to_chat.call_args[0][0]
+    text = mock_app.write_to_chat.call_args[0][0]
+    assert "Atajos de Teclado" in text
+    assert "`Ctrl + P`" in text
+    assert "`y` / `a` / `n`" in text
 
 
 @pytest.mark.asyncio

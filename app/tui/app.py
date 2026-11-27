@@ -696,6 +696,13 @@ class AgentHarnessApp(App):
             await self.write_to_chat(f"❌ **Error inesperado en la TUI:** {e}", type="system")
         finally:
             loading.display = False
+            # Cerrar el generador ejecuta el `finally` de AgentLoop.stream():
+            # libera el contexto de hooks y la observación de Langfuse aunque
+            # hayamos salido por `break`, timeout o excepción.
+            try:
+                await stream_generator.aclose()
+            except Exception as e:
+                logger.warning(f"No se pudo cerrar el stream: {e}")
 
     async def on_input_submitted(self, event: Input.Submitted) -> None:
         user_text = event.value.strip()

@@ -11,9 +11,6 @@ Sin tareas pendientes.
 
 ## P1 — Funcionales y estabilidad
 
-### P1.1 Cerrar generadores de stream
-- `app/tui/app.py` hace `break` sin `await stream_gen.aclose()`; el `finally` de `app/core/harness/loop.py` (Langfuse + contexto de hooks) no se ejecuta. Añadir `aclose()` en todas las rutas de salida/error.
-
 ### P1.2 Liberar clientes LLM y subprocess
 - `app/core/llm/providers/openai_provider.py` nunca cierra `AsyncOpenAI`; `app/tools/shell.py` hace `kill()` sin `wait()`. Añadir `close()`/`aclose()` y `await process.wait()`.
 

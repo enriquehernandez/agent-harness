@@ -22,7 +22,7 @@ Diseñado para ser **100% agnóstico al proveedor de IA**, altamente extensible 
 - **💾 Memoria Persistente:** Por defecto usa SQLite con FTS5 en `.harness/memory.db`. `summary.md` solo se genera en los backends `files` y `fanout`.
 - **🚀 Streaming en Tiempo Real:** `AgentLoop.stream` emite eventos `AgentEvent` (`text_chunk`, `tool_start`, `tool_end`, `result`, `error`) y la TUI renderiza el texto token por token.
 - **🖼️ Multimodalidad:** Soporte para arrastrar y pegar imágenes (codificadas en Base64) que el LLM puede analizar.
-- **💻 TUI con Textual:** Una interfaz moderna con temas oscuros, autocompletado, *modales* interactivos, panel de debug (F1) y barra de adjuntos.
+- **💻 TUI con Textual:** Una interfaz moderna con temas oscuros, autocompletado, peticiones de permiso por chat y una barra interactiva que se responde con las flechas y `y`/`a`/`n` sin copiar identificadores, panel de debug (F1) y barra de adjuntos.
 - **🧪 100% de Cobertura:** Suite de tests robusta con `pytest` y `textual.pilot`.
 - **💰 Telemetría de Costes:** Calcula el coste real en USD de cada llamada usando la API del proveedor (OpenRouter) o un JSON manual (OpenAI/Groq). Caché configurable por `.env`.
 - **🔍 Búsqueda Semántica:** Backend de memoria vectorial (`sqlite-vec` + `fastembed`). Encuentra recuerdos por significado, no por palabra exacta.
@@ -192,7 +192,8 @@ Comandos disponibles:
   /verbose [on/off]      Muestra/oculta los detalles de la compactación
   /clear                 Limpia el historial de conversación
   /debug [on/off/clear]  Controla el panel de debug
-  /permissions           Gestiona permisos guardados
+  /permissions [pending|reply <requestID> <once|always|reject>]
+                         Gestiona permisos guardados y peticiones pendientes
   /export [formato]      Exporta la conversación (markdown/json)
   /memory [clear/migrate [backend]]      Gestiona la memoria persistente
   /session [list/load/delete/save/new]   Gestiona las sesiones guardadas
@@ -245,25 +246,20 @@ Los hooks `command` reciben el evento como JSON por stdin con timeout de `TOOL_T
 
 ## 🛡️ El Guardián de Seguridad (Permission Gate)
 
-Si el agente intenta ejecutar una herramienta sensible, el Harness pausará la ejecución y te mostrará un panel interactivo con los argumentos y, si aplica, un **diff de los cambios**:
+Si el agente intenta ejecutar una herramienta sensible, la llamada se detiene y se encola una petición con un `requestID` y el `sessionID` de quien la pide (`main`, `a2a:<agente>`, `delegate:<nombre>` o `hook:agent`). El chat avisa, el panel de debug (F1) lista la cola y una barra abajo muestra la petición seleccionada con su sesión, herramienta, firma y diff. El trabajo del subagente queda esperando, pero el resto de la TUI sigue usable y puedes responder sin cancelar al padre:
 
 ```text
-🛠️  El agente quiere usar: write_file
-╭───────────────────────────────────────────────╮
-│ path: app/core/config.py                      │
-│                                               │
-│ Propuesta de cambios:                         │
-│ --- a/app/core/config.py                      │
-│ +++ b/app/core/config.py                      │
-│ -  LOG_LEVEL: str = "INFO"                    │
-│ +  LOG_LEVEL: str = "DEBUG"                   │
-╰───────────────────────────────────────────────╯
-¿Permitir ejecución? [y/n/a] (n): 
+🔐 1/2 · a2a:analyst · bash: bash:ls · diff: --- a/nota.txt
+   ↑/↓ elegir · y: once · a: always · n: reject · Ctrl+P enfoca
 ```
 
-- y: Permitir una vez.
-- a: Permitir siempre: guarda la firma de la tool en `.harness/permissions.json` (o `DATA_DIR/permissions.json`) y **persiste entre sesiones**, no solo durante la sesión actual.
-- n: Denegar (el agente recibirá un mensaje de error y buscará otra forma).
+- `Ctrl+P` enfoca la barra (la paleta de comandos pasa a `Ctrl+Shift+P`); `↑`/`↓` eligen la petición.
+- `y` permite solo la petición seleccionada; no guarda nada.
+- `a` guarda la firma **literal** en `.harness/permissions.json` (o `DATA_DIR/permissions.json`) y persiste entre sesiones: aprobar `bash:grep *.log` no autoriza `bash:grep secrets.log`.
+- `n` deniega la petición seleccionada y cierra todas las pendientes de la misma sesión; el subagente recibe un `deny` y no vuelve a preguntar en esa sesión.
+- `/permissions pending` muestra las mismas peticiones en el chat; `/permissions reply <requestID> once|always|reject` sigue disponible para scripts y para quien prefiera escribir el comando. Las respuestas de la barra y del comando pasan por el mismo `PermissionBroker`.
+
+Un `deny` configurado gana siempre, incluso a una firma guardada con `always`. En background o headless no hay cliente que responda: la petición queda pendiente o se rechaza según la política, pero nunca se aprueba automáticamente.
 
 ## 🔌 Integración con MCP (Model Context Protocol)
 
@@ -287,16 +283,17 @@ Al arrancar la TUI, el agente descubrirá e integrará automáticamente las herr
 El proyecto cuenta con una suite de pruebas robusta. Para evitar el consumo de tokens y la dependencia de red, se utiliza un `FakeLLM` inyectable.
 
 ```bash
-# Ejecutar tests unitarios con cobertura. OJO: `addopts` en pyproject.toml
-# incluye --ignore=tests/integration, así que NO incluye los tests de integración.
-uv run pytest tests/ --cov=app --cov-report=term-missing
-
-# Equivalente: tampoco incluye tests/integration
+# Suite completa con cobertura real (incluye tests/integration):
 uv run tom test
 
-# Tests de integración (los excluidos arriba):
+# Equivalente directo (la configuración de pyproject.toml ya incluye integración):
+uv run pytest tests/ --cov=app --cov-report=term-missing
+
+# Solo los tests de integración (MCP local y búsqueda semántica):
 uv run tom test-integration
 ```
+
+La configuración no silencia `RuntimeWarning` y la cobertura solo excluye los patrones que el intérprete no puede ejecutar (`pragma: no cover`, bloques `if __name__ == ...` y cuerpos `...`). Los manejadores de eventos, watchers y ramas de error se miden y se cubren con tests.
 
 🧑‍💻 Autor
 Enrique Hernández Leiva

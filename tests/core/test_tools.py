@@ -104,6 +104,30 @@ async def test_bash_tool_timeout():
 
 
 @pytest.mark.asyncio
+async def test_bash_tool_timeout_reaps_killed_process():
+    """Tras `kill()` hay que `wait()` para no dejar un proceso zombie."""
+    import asyncio
+    from unittest.mock import patch
+
+    tool = BashTool(timeout_seconds=0.01)
+    process = MagicMock()
+    process.wait = AsyncMock()
+
+    async def slow_communicate():
+        await asyncio.sleep(5)
+
+    process.communicate = AsyncMock(side_effect=slow_communicate)
+
+    with patch("asyncio.create_subprocess_shell", return_value=process):
+        result = await tool.run("sleep 2")
+
+    assert result.success is False
+    assert "Timeout" in result.error
+    process.kill.assert_called_once_with()
+    process.wait.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
 async def test_function_tool_async():
     """Covers the branch where the injected function is asynchronous."""
     async def async_func(x: int) -> int:
@@ -561,3 +585,48 @@ async def test_read_document_pptx(tmp_path):
         res = await tool.run("test.pptx")
         assert res.success is True
         assert "Texto del PPTX" in res.content
+
+
+@pytest.mark.asyncio
+async def test_read_document_reports_parsing_error(tmp_path):
+    """Un error al parsear el documento se devuelve como ToolResult fallido."""
+    from app.tools.documents import ReadDocumentTool
+
+    (tmp_path / "roto.pdf").write_text("no es un pdf", encoding="utf-8")
+    tool = ReadDocumentTool(base_dir=str(tmp_path))
+
+    result = await tool.run("roto.pdf")
+
+    assert result.success is False
+    assert result.error
+
+
+@pytest.mark.asyncio
+async def test_observations_reports_write_error(tmp_path):
+    """Si no se puede escribir el JSON, se informa del error."""
+    from app.tools.observations import ExportObservationsTool
+    from app.core.harness.tool import ToolRegistry
+
+    blocked = tmp_path / "observations.json"
+    blocked.mkdir()
+    tool = ExportObservationsTool(ToolRegistry(), [])
+
+    result = await tool.run(str(blocked))
+
+    assert result.success is False
+    assert result.error
+
+
+@pytest.mark.asyncio
+async def test_load_skill_reports_read_error(tmp_path):
+    """Una SKILL.md ilegible se devuelve como error, no como excepción."""
+    skill_dir = tmp_path / ".agents" / "skills" / "rota"
+    skill_dir.mkdir(parents=True)
+    (skill_dir / "SKILL.md").mkdir()
+    tool = LoadSkillTool()
+    tool.skills_dir = tmp_path / ".agents" / "skills"
+
+    result = await tool.run("rota")
+
+    assert result.success is False
+    assert result.error

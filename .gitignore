@@ -84,5 +84,7 @@ chroma_db/
 # # ==========================================
 # .harness_memory/
 
-# Server para pruebas
-server/
+# Server para pruebas: solo se versiona el código y su documento
+server/*
+!server/test_hook_types.py
+!server/README.md

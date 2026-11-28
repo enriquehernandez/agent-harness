@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     # Seguridad
     LOG_LEVEL: str = "INFO"
     ENABLE_PROMPT_CACHING: bool = True
+    HOOK_TLS_CA_FILE: str = ""
 
     # LangFuse
     LANGFUSE_PUBLIC_KEY: str = ""

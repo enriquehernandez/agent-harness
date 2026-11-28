@@ -205,6 +205,14 @@ class OpenAICompatibleProvider(BaseLLM):
         if final_usage:
             yield {"type": "usage", "usage": final_usage}
 
+    async def close(self) -> None:
+        """Libera la conexión HTTP del cliente OpenAI subyacente."""
+        await self.client.close()
+
+    async def aclose(self) -> None:
+        """Alias para los callers que usan el protocolo de cierre asíncrono."""
+        await self.close()
+
     def count_tokens(self, text: str) -> int:
         return len(text) // 4
 

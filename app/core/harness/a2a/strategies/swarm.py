@@ -46,8 +46,9 @@ class SwarmStrategy(A2AStrategy):
                     f"Historial de la tarea hasta ahora:\n{chr(10).join(history)}"
                 )
 
-            # Gate del subagente: comparte aprobaciones con el padre
-            sub_gate = self._child_gate()
+            # Gate del subagente: comparte cola y aprobaciones, con sesión propia
+            sub_gate = self._child_gate(
+                session_id=f"a2a:{current_agent_name}")
 
             # Resolvemos el LLM (específico del agente o el del padre)
             if agent.model:
@@ -63,7 +64,10 @@ class SwarmStrategy(A2AStrategy):
                 tools=agent.tools,
                 permissions=sub_gate,
             )
-            result = await loop.run(current_input, context=agent_ctx)
+            try:
+                result = await loop.run(current_input, context=agent_ctx)
+            finally:
+                await self._close_agent_llm(agent_llm, owned=bool(agent.model))
             output = result.final_answer
 
             logger.debug(

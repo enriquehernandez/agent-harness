@@ -2,6 +2,15 @@
 
 > Cada tarea registrada debe cumplir `tasks/DEFINITION_OF_DONE.md`: tests/cobertura, pasos de verificación en TUI documentados en `Prueba en TUI`, seguridad, documentación y puerta de commit. Los pasos de las entradas históricas quedan escritos para poder repetirlos; ejecutarlos o confirmarlos antes de proponer cualquier commit.
 
+## P1.4 Aislar el contexto de hooks entre loops concurrentes
+
+- **Objetivo:** que dos loops concurrentes (por ejemplo, agentes A2A en paralelo) no se roben el `additionalContext` de los hooks.
+- **Diseño elegido:** `HookManager.pending_context` pasa a ser una propiedad respaldada por una `ContextVar` privada, creada por instancia del manager. Cada task ve solo el valor que escribió su propio evento; el resto de la API (`emit()` y `drain_context()`) no cambia, y se conserva el uso de `monkeypatch.setattr(..., "pending_context", ...)` en los tests.
+- **Estado:** Completada. Cambio en `app/core/harness/hooks.py`; documentado en `docs/herramientas.md` y `PRODUCT_BLUEPRINT/02_COMPONENTS/11_hooks.md`.
+- **Tests:** `tests/core/test_agent_loop.py::test_concurrent_loops_isolate_hook_context` (TDD, en rojo antes del código: el loop A recibía el contexto de B); `uv run tom test` → 750 passed, 100 %; `uv run tom test-integration` → 9 passed.
+- **Prueba en TUI:** con `LLM_PROVIDER=fake` y `DATA_DIR` temporal con dos hooks `command` (`UserPromptSubmit` que devuelve `contexto-<prompt>` y `PreToolUse` con `if: bash:ls *` que bloquea), arrancar la app con `app.run_test()`: `/hooks` lista ambos sin «descartados»; al enviar `hola`, la primera llamada al LLM recibe `[SISTEMA - CONTEXTO ADICIONAL DE HOOK]: contexto-hola`; `emit(PreToolUse, bash, "ls -la")` devuelve `denied`; F1 muestra `🪝 UserPromptSubmit · command · ok` y `🪝 PreToolUse · command · denied · [bash]`. Dentro del mismo event loop, dos `AgentLoop` concurrentes con barrera reciben cada uno solo `ctx-A` o `ctx-B`, sin mezclarse.
+- **DoD:** ✅ tests/cobertura · ✅ TUI · ✅ seguridad · ✅ docs · ⛔ pendiente de aprobación explícita para commit.
+
 ## P1.3 Guardar la respuesta cuando un hook `Stop` bloquea
 
 - **Objetivo:** que la respuesta bloqueada por un hook `Stop` quede en el contexto antes del feedback, igual que en la rama del crítico, para que el modelo pueda corregirla viéndola.
@@ -9,7 +18,7 @@
 - **Estado:** Completada. Cambio en `app/core/harness/loop.py`; documentado en `docs/herramientas.md`.
 - **Tests:** `tests/core/test_agent_loop.py::test_loop_run_stop_block_adds_feedback_and_continues` y `::test_loop_stream_stop_block_adds_feedback_and_continues` (TDD, en rojo antes del código); `uv run tom test` → 749 passed, 100 %.
 - **Prueba en TUI:** con `LLM_PROVIDER=fake`, `DATA_DIR` temporal y un hook `Stop` de tipo `command` que bloquea solo la primera vez, arrancar la app con `app.run_test()` y enviar un prompt: el historial entregado al modelo en la segunda llamada trae `{'role': 'assistant', 'content': 'Simulated response by FakeLLM.'}` inmediatamente antes de `[SISTEMA - FEEDBACK DE HOOK]: Revisa la respuesta`. Sin el arreglo, ahí habría un mensaje de usuario.
-- **DoD:** ✅ tests/cobertura · ✅ TUI · ✅ seguridad · ✅ docs · ⛔ pendiente de aprobación explícita para commit.
+- **DoD:** ✅ tests/cobertura · ✅ TUI · ✅ seguridad · ✅ docs · ✅ commit `7d2f276` aprobado.
 
 ## Hooks `http` con HTTPS local y HTTP plano
 

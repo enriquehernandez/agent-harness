@@ -11,9 +11,6 @@ Sin tareas pendientes.
 
 ## P1 — Funcionales y estabilidad
 
-### P1.4 Aislar el contexto de hooks entre loops concurrentes
-- `app/core/harness/hooks.py` usa un único `pending_context` global: dos loops A2A se roban el contexto. Sustituir por estado por sesión/`ContextVar`.
-
 ### P1.5 Robustecer el proveedor OpenAI-compatible
 - `max_tokens` no se envía a la API pero sí se usa como ventana de contexto (`app/core/llm/providers/openai_provider.py`); `json.loads` sin guard; deltas sin `index` descartados y posible `IndexError`; IDs de tool call colisionantes.
 

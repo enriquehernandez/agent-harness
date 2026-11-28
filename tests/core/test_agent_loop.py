@@ -873,6 +873,41 @@ async def test_loop_stream_tool_context_reaches_next_llm_call(
 
 
 @pytest.mark.asyncio
+async def test_concurrent_loops_isolate_hook_context(
+        monkeypatch, basic_registry):
+    """Dos agentes A2A en paralelo no se roban el `additionalContext`."""
+    monkeypatch.setattr(hook_manager, "pending_context", "")
+    barrier = asyncio.Barrier(2)
+
+    async def emit_side_effect(event):
+        if event.hook_event_name == "UserPromptSubmit":
+            hook_manager.pending_context = f"contexto de {event.prompt}"
+            # Ambos hooks escriben antes de que ningún loop pueda drenar.
+            await barrier.wait()
+        return HookOutcome()
+
+    async def run_agent(name):
+        llm = FakeLLM(responses=[LLMResponse(content=f"Listo {name}")])
+        loop = AgentLoop(llm=llm, tools=basic_registry)
+        ctx = ContextManager()
+        seen = []
+        with patch("app.core.harness.loop.emit_hook",
+                   side_effect=emit_side_effect), _spy_chat(llm, seen):
+            result = await loop.run(name, context=ctx)
+        return seen, result
+
+    (seen_a, result_a), (seen_b, result_b) = await asyncio.gather(
+        run_agent("A"), run_agent("B"))
+
+    assert result_a.final_answer == "Listo A"
+    assert result_b.final_answer == "Listo B"
+    assert any("contexto de A" in str(msg["content"]) for msg in seen_a[0])
+    assert not any("contexto de B" in str(msg["content"]) for msg in seen_a[0])
+    assert any("contexto de B" in str(msg["content"]) for msg in seen_b[0])
+    assert not any("contexto de A" in str(msg["content"]) for msg in seen_b[0])
+
+
+@pytest.mark.asyncio
 async def test_loop_nested_in_agent_hook_does_not_drain_context(
         monkeypatch, fake_llm, basic_registry):
     """El loop anidado de un hook `agent` no roba el contexto del turno padre."""

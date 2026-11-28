@@ -3,13 +3,21 @@
     "UserPromptSubmit": [
       {
         "hooks": [
-          { "type": "http", "url": "http://127.0.0.1:8765/hook", "timeout": 2 },
+          {
+            "type": "http",
+            "url": "https://127.0.0.1:52253/context",
+            "timeout": 2
+          },
           {
             "type": "prompt",
             "prompt": "Resume el evento para el modelo",
             "provider": "fake"
           },
-          { "type": "agent", "prompt": "Revisa el prompt", "timeout": 10 }
+          {
+            "type": "agent",
+            "prompt": "Revisa el prompt",
+            "timeout": 10
+          }
         ]
       }
     ],
@@ -25,6 +33,11 @@
             "type": "prompt",
             "prompt": "Bloquea cualquier rm",
             "if": "bash:rm *"
+          },
+          {
+            "type": "http",
+            "url": "https://127.0.0.1:52253/deny",
+            "if": "bash:ls *"
           }
         ]
       }

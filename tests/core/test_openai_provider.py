@@ -256,3 +256,31 @@ async def test_openai_provider_503_has_actionable_message(mock_async_openai):
         await provider.chat([])
 
     assert "/model" in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+@patch("app.core.llm.providers.openai_provider.AsyncOpenAI")
+async def test_openai_provider_close_closes_http_client(mock_async_openai):
+    """El proveedor debe liberar el cliente HTTP subyacente."""
+    client = mock_async_openai.return_value
+    client.close = AsyncMock()
+
+    provider = OpenAICompatibleProvider(api_key="key", model="model")
+    await provider.close()
+
+    client.close.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+@patch("app.core.llm.providers.openai_provider.AsyncOpenAI")
+async def test_openai_provider_aclose_delegates_to_close(mock_async_openai):
+    """`aclose` es el alias usado por los callers con protocolo asíncrono."""
+    client = mock_async_openai.return_value
+    client.close = AsyncMock()
+
+    provider = OpenAICompatibleProvider(api_key="key", model="model")
+    with patch.object(provider, "close", new_callable=AsyncMock) as close:
+        await provider.aclose()
+
+    close.assert_awaited_once_with()
+    client.close.assert_not_awaited()

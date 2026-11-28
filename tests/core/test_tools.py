@@ -104,6 +104,30 @@ async def test_bash_tool_timeout():
 
 
 @pytest.mark.asyncio
+async def test_bash_tool_timeout_reaps_killed_process():
+    """Tras `kill()` hay que `wait()` para no dejar un proceso zombie."""
+    import asyncio
+    from unittest.mock import patch
+
+    tool = BashTool(timeout_seconds=0.01)
+    process = MagicMock()
+    process.wait = AsyncMock()
+
+    async def slow_communicate():
+        await asyncio.sleep(5)
+
+    process.communicate = AsyncMock(side_effect=slow_communicate)
+
+    with patch("asyncio.create_subprocess_shell", return_value=process):
+        result = await tool.run("sleep 2")
+
+    assert result.success is False
+    assert "Timeout" in result.error
+    process.kill.assert_called_once_with()
+    process.wait.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
 async def test_function_tool_async():
     """Covers the branch where the injected function is asynchronous."""
     async def async_func(x: int) -> int:

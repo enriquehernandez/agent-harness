@@ -6,6 +6,7 @@ from app.core.config import settings
 from app.core.harness.context import ContextManager
 from app.core.harness.permissions import PermissionGate
 from app.core.harness.tool import ToolRegistry, ToolResult
+from app.core.llm import close_llm
 
 
 @dataclass
@@ -80,6 +81,11 @@ class A2AStrategy(ABC):
         for pattern in self._load_persisted_permissions():
             gate.session_allowed.add(pattern)
         return gate
+
+    async def _close_agent_llm(self, agent_llm, *, owned: bool) -> None:
+        """Cierra el LLM creado para el agente; nunca cierra el del padre."""
+        if owned:
+            await close_llm(agent_llm)
 
     @abstractmethod
     async def execute(self, task: str, context: Any = None) -> ToolResult:

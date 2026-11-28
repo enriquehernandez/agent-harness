@@ -897,6 +897,35 @@ async def test_cmd_cost_no_usage(mock_app, ctx):
 
 
 @pytest.mark.asyncio
+async def test_cmd_model_change_closes_previous_llm(mock_app, ctx):
+    previous = MagicMock()
+    previous.close = AsyncMock()
+    new_llm = MagicMock()
+
+    with patch("app.tui.commands.get_llm", return_value=new_llm):
+        assert await handle_command(
+            "/model gpt-4o", ctx, {"provider": "fake"}, previous, mock_app) is True
+
+    previous.close.assert_awaited_once_with()
+    assert mock_app.agent_loop.llm is new_llm
+
+
+@pytest.mark.asyncio
+async def test_cmd_provider_change_closes_previous_llm(mock_app, ctx):
+    previous = MagicMock()
+    previous.close = AsyncMock()
+    new_llm = MagicMock()
+    mock_app.agent_loop = MagicMock()
+
+    with patch("app.tui.commands.get_llm", return_value=new_llm):
+        assert await handle_command(
+            "/provider fake", ctx, {}, previous, mock_app) is True
+
+    previous.close.assert_awaited_once_with()
+    assert mock_app.agent_loop.llm is new_llm
+
+
+@pytest.mark.asyncio
 async def test_cmd_provider_show_change_and_error(mock_app, ctx):
     """Cubre todas las ramas de /provider (mostrar, cambiar y error)."""
     llm = MagicMock()

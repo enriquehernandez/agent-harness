@@ -1011,6 +1011,40 @@ def _prompt_manager(tmp_path, llm=None, handler=None):
 
 
 @pytest.mark.asyncio
+async def test_prompt_hook_closes_llm_created_from_config(tmp_path):
+    """El LLM que crea el hook es suyo: se cierra al terminar."""
+    from app.core.llm.base import LLMResponse
+
+    llm = MagicMock()
+    llm.chat = AsyncMock(return_value=LLMResponse(content="Continúa"))
+    llm.close = AsyncMock()
+    manager = _prompt_manager(tmp_path)
+
+    with patch("app.core.llm.get_llm", return_value=llm):
+        await manager.emit(HookEvent("Stop"))
+
+    llm.close.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_agent_hook_closes_llm_created_from_config(tmp_path):
+    """El subagente de un hook también libera su cliente al terminar."""
+    config = _write_config(tmp_path / "hooks.json", {"hooks": {
+        "Stop": [{"hooks": [{"type": "agent", "prompt": "revisa"}]}]}})
+    manager = HookManager(config_file=config, timeout=2)
+    llm = MagicMock()
+    llm.close = AsyncMock()
+
+    with patch("app.core.llm.get_llm", return_value=llm), \
+            patch("app.core.harness.subagents.DelegateTool.run",
+                  new_callable=AsyncMock,
+                  return_value=ToolResult(success=True, content="ok")):
+        await manager.emit(HookEvent("Stop"))
+
+    llm.close.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
 async def test_prompt_hook_denies_with_llm_json(tmp_path):
     from app.core.llm.base import LLMResponse
 

@@ -39,7 +39,10 @@ class ParallelStrategy(A2AStrategy):
             tools=agent.tools,
             permissions=sub_gate,
         )
-        result = await loop.run(task, context=agent_ctx)
+        try:
+            result = await loop.run(task, context=agent_ctx)
+        finally:
+            await self._close_agent_llm(agent_llm, owned=bool(agent.model))
 
         # 🔥 Log para el árbol de agentes
         log_agent_flow(agent.name, "end")

@@ -41,6 +41,9 @@ class BashTool(BaseTool):
                 )
             except asyncio.TimeoutError:
                 process.kill()
+                # `communicate()` fue cancelado por el timeout: esperar al
+                # proceso evita dejar zombies hasta que salga la TUI.
+                await process.wait()
                 return ToolResult(success=False, content="", error=f"Timeout de {self.timeout_seconds}s excedido.")
 
             out_str = stdout.decode(errors="replace").strip()

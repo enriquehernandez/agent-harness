@@ -11,9 +11,6 @@ Sin tareas pendientes.
 
 ## P1 — Funcionales y estabilidad
 
-### P1.2 Liberar clientes LLM y subprocess
-- `app/core/llm/providers/openai_provider.py` nunca cierra `AsyncOpenAI`; `app/tools/shell.py` hace `kill()` sin `wait()`. Añadir `close()`/`aclose()` y `await process.wait()`.
-
 ### P1.3 Guardar la respuesta cuando un hook `Stop` bloquea
 - `app/core/harness/loop.py` inyecta el feedback pero no llama a `ctx.add_assistant(...)`; el modelo critics lo que no ve. Igualar a la rama del crítico.
 

@@ -16,7 +16,7 @@ from textual.screen import ModalScreen
 from textual.suggester import SuggestFromList, Suggester
 from rich.syntax import Syntax
 
-from app.core.llm import get_llm
+from app.core.llm import close_llm, get_llm
 from app.core.harness import AgentLoop, ToolRegistry, ContextManager
 from app.core.harness.permissions import PermissionBroker, PermissionGate
 from app.core.harness.hooks import HookEvent, emit_hook
@@ -777,6 +777,27 @@ class AgentHarnessApp(App):
         self.attached_images = []
         self.update_attachments_bar()
 
+    async def _close_llms(self) -> None:
+        """Libera los clientes LLM propios de la app, una sola vez cada uno."""
+        candidates = []
+        if self.agent_loop and getattr(self.agent_loop, "llm", None):
+            candidates.append(self.agent_loop.llm)
+        critic = getattr(self, "critic_tool", None)
+        if critic and getattr(critic, "llm", None):
+            candidates.append(critic.llm)
+        if self.registry:
+            for tool_name in ("delegate_to_reviewer", "delegate_task"):
+                tool = self.registry.get(tool_name)
+                if tool and getattr(tool, "llm", None):
+                    candidates.append(tool.llm)
+
+        seen = set()
+        for llm in candidates:
+            if id(llm) in seen:
+                continue
+            seen.add(id(llm))
+            await close_llm(llm)
+
     async def on_unmount(self) -> None:
         if self.ctx:
             self.session_manager.save(self.ctx, self.agent_loop)
@@ -785,6 +806,7 @@ class AgentHarnessApp(App):
                 await client.disconnect()
             except:
                 pass
+        await self._close_llms()
 
 
 def run_tui():

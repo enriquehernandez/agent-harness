@@ -22,6 +22,7 @@ import httpx
 
 from app.core.config import settings
 from app.core.logger import logger
+from app.core.llm import close_llm
 
 
 SUPPORTED_EVENTS = frozenset({
@@ -580,6 +581,8 @@ class HookManager:
         return get_llm(provider, **kwargs)
 
     async def _launch_prompt(self, entry: dict, event: HookEvent) -> HookOutcome:
+        owned = self.llm is None
+        llm = None
         try:
             llm = self._llm_for(entry)
             messages = [
@@ -594,12 +597,17 @@ class HookManager:
             logger.warning(f"Hook prompt falló: {message}")
             self._record_error(event.hook_event_name, entry, message)
             return HookOutcome()
+        finally:
+            if owned and llm is not None:
+                await close_llm(llm)
         return HookOutcome.from_text(
             response.content or "", plain_is_context=True)
 
     async def _launch_agent(self, entry: dict, event: HookEvent) -> HookOutcome:
         timeout = entry.get("timeout", AGENT_HOOK_TIMEOUT)
         token = _hook_depth.set(_hook_depth.get() + 1)
+        owned = self.llm is None
+        llm = None
         try:
             from .permissions import PermissionGate
             from .subagents import DelegateTool
@@ -632,6 +640,8 @@ class HookManager:
             return HookOutcome()
         finally:
             _hook_depth.reset(token)
+            if owned and llm is not None:
+                await close_llm(llm)
 
         if not result.success:
             reason = result.error or "sin motivo"

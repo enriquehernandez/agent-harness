@@ -8,7 +8,7 @@ from app.core.harness.context import ContextManager
 from app.core.harness.hooks import hook_manager
 from app.core.llm.registry import list_providers
 from app.core.llm.base import BaseLLM
-from app.core.llm import get_llm
+from app.core.llm import close_llm, get_llm
 
 
 # Códigos de respuesta de un solo uso: se inyectan en la siguiente pregunta y
@@ -498,6 +498,7 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
                 await app.write_to_chat(
                     f"✅ Proveedor cambiado a: **{new_provider}**", type="system"
                 )
+                await close_llm(llm)
             except Exception as e:
                 await app.write_to_chat(
                     f"❌ Error al cambiar de proveedor: {e}", type="system"
@@ -531,6 +532,7 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
                     f"✅ Modelo cambiado a: **{new_model}** (provider: `{provider}`)",
                     type="system",
                 )
+                await close_llm(llm)
             except Exception as e:
                 await app.write_to_chat(
                     f"❌ Error al cambiar de modelo: {e}", type="system"

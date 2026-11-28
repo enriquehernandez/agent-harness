@@ -51,7 +51,10 @@ class SequentialStrategy(A2AStrategy):
                 tools=agent.tools,
                 permissions=sub_gate,
             )
-            result = await loop.run(current_input, context=agent_ctx)
+            try:
+                result = await loop.run(current_input, context=agent_ctx)
+            finally:
+                await self._close_agent_llm(agent_llm, owned=bool(agent.model))
 
             # 🔥 Log para el árbol de agentes
             log_agent_flow(agent_name, "end")

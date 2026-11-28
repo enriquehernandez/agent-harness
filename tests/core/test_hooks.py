@@ -976,6 +976,55 @@ async def test_http_hook_posts_event_and_buffers_context(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_http_hook_uses_configured_ca_file(tmp_path):
+    """Una CA local configurada se pasa a httpx sin desactivar verify."""
+    manager = _http_manager(tmp_path)
+    response = MagicMock(status_code=200, text=json.dumps({
+        "additionalContext": "confía en el CA local"}))
+    cm, _ = _fake_http(response=response)
+
+    with patch.object(hooks_module.settings, "HOOK_TLS_CA_FILE", "/tmp/ca.pem"), \
+            patch.object(hooks_module.httpx, "AsyncClient", return_value=cm) \
+            as factory:
+        outcome = await manager.emit(HookEvent("PreToolUse", tool_name="bash"))
+
+    factory.assert_called_once_with(timeout=2, verify="/tmp/ca.pem")
+    assert "confía en el CA local" in outcome.additional_context
+
+
+@pytest.mark.asyncio
+async def test_http_hook_without_ca_file_keeps_default_verification(tmp_path):
+    """Sin CA configurada se mantiene la verificación por defecto de httpx."""
+    manager = _http_manager(tmp_path)
+    response = MagicMock(status_code=200, text="")
+    cm, _ = _fake_http(response=response)
+
+    with patch.object(hooks_module.settings, "HOOK_TLS_CA_FILE", ""), \
+            patch.object(hooks_module.httpx, "AsyncClient", return_value=cm) \
+            as factory:
+        await manager.emit(HookEvent("PreToolUse", tool_name="bash"))
+
+    factory.assert_called_once_with(timeout=2)
+
+
+@pytest.mark.asyncio
+async def test_http_hook_entry_ca_file_takes_precedence(tmp_path):
+    """Cada hook puede declarar su CA sin depender de variables globales."""
+    handler = {"type": "http", "url": "http://127.0.0.1:8000/hook",
+               "ca_file": "/tmp/hook-ca.pem"}
+    manager = _http_manager(tmp_path, handler)
+    response = MagicMock(status_code=200, text="")
+    cm, _ = _fake_http(response=response)
+
+    with patch.object(hooks_module.settings, "HOOK_TLS_CA_FILE", "/tmp/global.pem"), \
+            patch.object(hooks_module.httpx, "AsyncClient", return_value=cm) \
+            as factory:
+        await manager.emit(HookEvent("PreToolUse", tool_name="bash"))
+
+    factory.assert_called_once_with(timeout=2, verify="/tmp/hook-ca.pem")
+
+
+@pytest.mark.asyncio
 async def test_http_hook_ignores_error_status_and_records_it(tmp_path):
     manager = _http_manager(tmp_path)
     cm, _ = _fake_http(response=MagicMock(status_code=500, text=""))

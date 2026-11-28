@@ -2,6 +2,15 @@
 
 > Cada tarea registrada debe cumplir `tasks/DEFINITION_OF_DONE.md`: tests/cobertura, pasos de verificación en TUI documentados en `Prueba en TUI`, seguridad, documentación y puerta de commit. Los pasos de las entradas históricas quedan escritos para poder repetirlos; ejecutarlos o confirmarlos antes de proponer cualquier commit.
 
+## Hooks `http` con HTTPS local y HTTP plano
+
+- **Objetivo:** que los hooks `http` funcionen en la TUI con URLs `https` que usan un certificado autocertificado local, sin desactivar la verificación TLS, y que sigan funcionando con `http`.
+- **Diseño elegido:** cada entrada `http` admite `ca_file`, que `HookManager._launch_http()` pasa como `verify` de `httpx`; `Settings.HOOK_TLS_CA_FILE` queda como alternativa global. `server/test_hook_types.py` genera el bundle en `$TMPDIR/harness-hook-tls/` (ruta estable, fuera del repo) y escribe su ruta en el JSON que instala, así que la TUI no necesita variables ni permisos manuales. Añade `--http` para servir el mismo ejemplo sin certificado; HTTPS sigue siendo el modo por defecto. Nunca se usa `verify=False`. Un `http://` contra un puerto TLS falla con `ReadError`: el esquema debe coincidir con el servidor.
+- **Estado:** Completada. Cambios en `app/core/config.py`, `app/core/harness/hooks.py`, `.env.example`, `docs/herramientas.md`, `server/test_hook_types.py` y `server/README.md`.
+- **Tests:** `tests/core/test_hooks.py::test_http_hook_uses_configured_ca_file`, `::test_http_hook_without_ca_file_keeps_default_verification` y `::test_http_hook_entry_ca_file_takes_precedence` (TDD); `uv run tom test` → 749 passed, 100 %; `uv run tom test-integration` → 9 passed. Comprobación end-to-end con dos servidores reales: HTTPS `52253` y HTTP `65044`, mismo `HookManager`, sin errores.
+- **Prueba en TUI:** con `LLM_PROVIDER=fake`, `DATA_DIR` temporal y el `ca_file` escrito por el servidor en el JSON, arrancar la app con `app.run_test()` y sin variables de entorno: `/hooks` lista `https://127.0.0.1:52253/context` y `http://127.0.0.1:65044/deny` sin «descartados»; enviar un prompt no muestra `CERTIFICATE_VERIFY_FAILED` ni fallos de hook; F1 muestra `🪝 UserPromptSubmit · http · ok` y abre el panel de debug.
+- **DoD:** ✅ tests/cobertura · ✅ TUI · ✅ seguridad (sin secretos ni `verify=False`; material TLS fuera del repo) · ✅ docs · ⛔ pendiente de aprobación explícita para commit.
+
 ## Refactorización de contexto en texto plano
 
 - **Objetivo:** Refactorizar el proyecto para usar la estructura de contexto en texto plano (`AGENTS.md`, `docs/`, `tasks/`, `checks/`).

@@ -246,7 +246,8 @@ class HookRegistry:
                     if kind != "command":
                         entry["type"] = kind
                     entry[main_key] = value
-                    for key in ("if", "model", "provider", "tools", "timeout"):
+                    for key in ("if", "model", "provider", "tools", "timeout",
+                                "ca_file"):
                         if key in handler:
                             entry[key] = handler[key]
                     entries.append(entry)
@@ -552,8 +553,12 @@ class HookManager:
             self._record_error(event.hook_event_name, entry, URL_REJECTION)
             return HookOutcome()
         timeout = entry.get("timeout", self.timeout)
+        kwargs: dict[str, Any] = {"timeout": timeout}
+        ca_file = entry.get("ca_file") or settings.HOOK_TLS_CA_FILE
+        if ca_file:
+            kwargs["verify"] = ca_file
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
+            async with httpx.AsyncClient(**kwargs) as client:
                 response = await client.post(url, json=event.to_dict())
         except Exception as exc:
             message = self._format_hook_error(exc, timeout)

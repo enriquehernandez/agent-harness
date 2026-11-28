@@ -594,6 +594,13 @@ def _feedback_messages(ctx):
             if "FEEDBACK DE HOOK" in str(msg.get("content", ""))]
 
 
+def _feedback_preceded_by(ctx, content):
+    """El feedback de un hook debe llegar después de la respuesta que revisa."""
+    idx = next(i for i, msg in enumerate(ctx.messages)
+               if "FEEDBACK DE HOOK" in str(msg.get("content", "")))
+    return ctx.messages[idx - 1] == {"role": "assistant", "content": content}
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("reason,expected", [
     ("Revisa el tono", "Revisa el tono"),
@@ -625,6 +632,7 @@ async def test_loop_run_stop_block_adds_feedback_and_continues(
     feedback = _feedback_messages(ctx)
     assert len(feedback) == 1
     assert expected in feedback[0]
+    assert _feedback_preceded_by(ctx, "Primera")
 
 
 @pytest.mark.asyncio
@@ -674,6 +682,7 @@ async def test_loop_stream_stop_block_adds_feedback_and_continues(
     assert len(results) == 1
     assert results[0].data["final_answer"] == "Corregida"
     assert "Revisa la respuesta" in _feedback_messages(ctx)[0]
+    assert _feedback_preceded_by(ctx, "Primera")
 
 
 @pytest.mark.asyncio

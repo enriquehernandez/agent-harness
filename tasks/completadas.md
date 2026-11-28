@@ -2,6 +2,15 @@
 
 > Cada tarea registrada debe cumplir `tasks/DEFINITION_OF_DONE.md`: tests/cobertura, pasos de verificación en TUI documentados en `Prueba en TUI`, seguridad, documentación y puerta de commit. Los pasos de las entradas históricas quedan escritos para poder repetirlos; ejecutarlos o confirmarlos antes de proponer cualquier commit.
 
+## P1.3 Guardar la respuesta cuando un hook `Stop` bloquea
+
+- **Objetivo:** que la respuesta bloqueada por un hook `Stop` quede en el contexto antes del feedback, igual que en la rama del crítico, para que el modelo pueda corregirla viéndola.
+- **Diseño elegido:** `_emit_stop_with_feedback()` acepta el texto final y lo guarda con `ctx.add_assistant()` solo cuando el hook devuelve `denied`, antes de inyectar el feedback. Se aplica en las tres ramas que tienen una respuesta (`run()`, `stream()` normal y límite de reflexiones); la rama de iteraciones agotadas no añade nada porque ya registró la respuesta anterior.
+- **Estado:** Completada. Cambio en `app/core/harness/loop.py`; documentado en `docs/herramientas.md`.
+- **Tests:** `tests/core/test_agent_loop.py::test_loop_run_stop_block_adds_feedback_and_continues` y `::test_loop_stream_stop_block_adds_feedback_and_continues` (TDD, en rojo antes del código); `uv run tom test` → 749 passed, 100 %.
+- **Prueba en TUI:** con `LLM_PROVIDER=fake`, `DATA_DIR` temporal y un hook `Stop` de tipo `command` que bloquea solo la primera vez, arrancar la app con `app.run_test()` y enviar un prompt: el historial entregado al modelo en la segunda llamada trae `{'role': 'assistant', 'content': 'Simulated response by FakeLLM.'}` inmediatamente antes de `[SISTEMA - FEEDBACK DE HOOK]: Revisa la respuesta`. Sin el arreglo, ahí habría un mensaje de usuario.
+- **DoD:** ✅ tests/cobertura · ✅ TUI · ✅ seguridad · ✅ docs · ⛔ pendiente de aprobación explícita para commit.
+
 ## Hooks `http` con HTTPS local y HTTP plano
 
 - **Objetivo:** que los hooks `http` funcionen en la TUI con URLs `https` que usan un certificado autocertificado local, sin desactivar la verificación TLS, y que sigan funcionando con `http`.

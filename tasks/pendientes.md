@@ -11,9 +11,6 @@ Sin tareas pendientes.
 
 ## P1 — Funcionales y estabilidad
 
-### P1.3 Guardar la respuesta cuando un hook `Stop` bloquea
-- `app/core/harness/loop.py` inyecta el feedback pero no llama a `ctx.add_assistant(...)`; el modelo critics lo que no ve. Igualar a la rama del crítico.
-
 ### P1.4 Aislar el contexto de hooks entre loops concurrentes
 - `app/core/harness/hooks.py` usa un único `pending_context` global: dos loops A2A se roban el contexto. Sustituir por estado por sesión/`ContextVar`.
 

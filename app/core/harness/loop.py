@@ -75,8 +75,14 @@ class AgentLoop:
         ctx.add_user(f"[SISTEMA - FEEDBACK DE HOOK]: {reason}")
         return True
 
-    async def _emit_stop_with_feedback(self, ctx: ContextManager) -> bool:
+    async def _emit_stop_with_feedback(
+        self, ctx: ContextManager, final: str | None = None,
+    ) -> bool:
         outcome = await emit_hook(HookEvent(hook_event_name="Stop"))
+        if outcome.denied is True and final is not None:
+            # Igual que en la rama del crítico: el modelo debe ver qué respuesta
+            # se bloquea antes de recibir el feedback para poder corregirla.
+            ctx.add_assistant(final)
         return self._apply_hook_feedback(
             outcome, ctx, "El hook pidió revisar la respuesta.")
 
@@ -149,7 +155,7 @@ class AgentLoop:
                             f"[SISTEMA - FEEDBACK DEL CRÍTICO]: Tu respuesta anterior fue rechazada por este motivo: {critique_msg}. Corrige el error y responde de nuevo.")
                         continue
 
-                if await self._emit_stop_with_feedback(ctx):
+                if await self._emit_stop_with_feedback(ctx, final):
                     continue
                 self._finish_hook_context(ctx)
                 ctx.add_assistant(final)
@@ -241,7 +247,7 @@ class AgentLoop:
                         if reflection_attempts >= 2:
                             yield AgentEvent(type="text_chunk", data={
                                 "text": "\n\n⚠️ Se alcanzó el límite de reflexiones. Aceptando respuesta actual.\n\n"})
-                            if await self._emit_stop_with_feedback(ctx):
+                            if await self._emit_stop_with_feedback(ctx, full_content):
                                 continue
                             cost = await self._calculate_total_cost(usage_total)
                             self._langfuse_update(
@@ -280,7 +286,7 @@ class AgentLoop:
                                 "text": f"\n\n⚠️ Corrección aplicada: {critique_msg}\n\n"})
                             continue
 
-                    if await self._emit_stop_with_feedback(ctx):
+                    if await self._emit_stop_with_feedback(ctx, full_content):
                         continue
                     cost = await self._calculate_total_cost(usage_total)
                     self._langfuse_update(

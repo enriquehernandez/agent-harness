@@ -22,6 +22,7 @@ import httpx
 
 from app.core.config import settings
 from app.core.logger import logger
+from app.core.llm import close_llm
 
 
 SUPPORTED_EVENTS = frozenset({
@@ -245,7 +246,8 @@ class HookRegistry:
                     if kind != "command":
                         entry["type"] = kind
                     entry[main_key] = value
-                    for key in ("if", "model", "provider", "tools", "timeout"):
+                    for key in ("if", "model", "provider", "tools", "timeout",
+                                "ca_file"):
                         if key in handler:
                             entry[key] = handler[key]
                     entries.append(entry)
@@ -551,8 +553,12 @@ class HookManager:
             self._record_error(event.hook_event_name, entry, URL_REJECTION)
             return HookOutcome()
         timeout = entry.get("timeout", self.timeout)
+        kwargs: dict[str, Any] = {"timeout": timeout}
+        ca_file = entry.get("ca_file") or settings.HOOK_TLS_CA_FILE
+        if ca_file:
+            kwargs["verify"] = ca_file
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
+            async with httpx.AsyncClient(**kwargs) as client:
                 response = await client.post(url, json=event.to_dict())
         except Exception as exc:
             message = self._format_hook_error(exc, timeout)
@@ -580,6 +586,8 @@ class HookManager:
         return get_llm(provider, **kwargs)
 
     async def _launch_prompt(self, entry: dict, event: HookEvent) -> HookOutcome:
+        owned = self.llm is None
+        llm = None
         try:
             llm = self._llm_for(entry)
             messages = [
@@ -594,12 +602,17 @@ class HookManager:
             logger.warning(f"Hook prompt falló: {message}")
             self._record_error(event.hook_event_name, entry, message)
             return HookOutcome()
+        finally:
+            if owned and llm is not None:
+                await close_llm(llm)
         return HookOutcome.from_text(
             response.content or "", plain_is_context=True)
 
     async def _launch_agent(self, entry: dict, event: HookEvent) -> HookOutcome:
         timeout = entry.get("timeout", AGENT_HOOK_TIMEOUT)
         token = _hook_depth.set(_hook_depth.get() + 1)
+        owned = self.llm is None
+        llm = None
         try:
             from .permissions import PermissionGate
             from .subagents import DelegateTool
@@ -609,7 +622,8 @@ class HookManager:
             tools = self.tools or ToolRegistry()
             # `tools` de la config no concede permisos: el subagente hereda
             # aprobaciones y policies, y las tools sensibles siguen pidiendo.
-            gate = (self.permissions or PermissionGate()).child()
+            gate = (self.permissions or PermissionGate()).child(
+                session_id="hook:agent")
             delegate = DelegateTool(
                 name="hook_agent",
                 description="Subagente invocado por un hook",
@@ -617,6 +631,7 @@ class HookManager:
                 tools=tools,
                 system_prompt=entry["prompt"],
                 permissions=gate,
+                session_id="hook:agent",
             )
             task = (
                 f"{entry['prompt']}\n\nEvento: "
@@ -630,6 +645,8 @@ class HookManager:
             return HookOutcome()
         finally:
             _hook_depth.reset(token)
+            if owned and llm is not None:
+                await close_llm(llm)
 
         if not result.success:
             reason = result.error or "sin motivo"

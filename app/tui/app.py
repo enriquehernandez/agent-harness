@@ -16,9 +16,9 @@ from textual.screen import ModalScreen
 from textual.suggester import SuggestFromList, Suggester
 from rich.syntax import Syntax
 
-from app.core.llm import get_llm
+from app.core.llm import close_llm, get_llm
 from app.core.harness import AgentLoop, ToolRegistry, ContextManager
-from app.core.harness.permissions import Decision, PermissionGate
+from app.core.harness.permissions import PermissionBroker, PermissionGate
 from app.core.harness.hooks import HookEvent, emit_hook
 from app.core.harness.subagents import DelegateTool
 from app.core.harness.memory.factory import create_memory_store
@@ -31,6 +31,7 @@ from app.tui.suggester import SkillSuggester, CombinedSuggester
 from app.core.logger import logger, get_debug_events
 from app.tui.debug_screen import DebugDetailScreen
 from app.tui.widgets.file_aware_input import FileAwareInput
+from app.tui.widgets.permission_bar import PermissionBar
 from app.tui.modals.permission import PermissionModal
 
 # 🔥 Importamos el Crítico
@@ -38,11 +39,14 @@ from app.tools.critic import CriticTool
 
 
 class AgentHarnessApp(App):
+    # Ctrl+P reservado para enfocar los permisos; la paleta usa Ctrl+Shift+P.
+    COMMAND_PALETTE_BINDING = "ctrl+shift+p"
     BINDINGS = [
         ("ctrl+q", "quit", "Salir"),
         ("ctrl+l", "clear_chat", "Limpiar Chat"),
         ("ctrl+u", "clear_input", "Limpiar Input"),
         ("f1", "toggle_debug", "Toggle Debug Panel"),
+        ("ctrl+p", "focus_permissions", "Enfocar permisos"),
     ]
 
     CSS = """
@@ -61,12 +65,18 @@ class AgentHarnessApp(App):
     #debug-header { height: 3; content-align: center middle; text-style: bold; color: #58a6ff; border-bottom: solid #30363d; margin-bottom: 1; }
     #debug-list { height: 1fr; background: transparent; }
     #agent-flow-tree { height: 30%; background: transparent; border-top: solid #30363d; padding: 1; }
+    #permission-header { height: 1; color: #c9d1c9; text-style: bold; border-top: solid #30363d; padding-top: 1; }
+    #permission-list { height: 30%; background: transparent; }
     .debug-item { padding: 0 1; }
     .debug-item:hover { background: #21262d; }
-    #input-container { dock: bottom; height: 6; padding: 0 2; background: #0d1117; border-top: solid #30363d; align: center middle; }
+    #bottom-dock { dock: bottom; height: auto; }
+    #input-container { height: 6; padding: 0 2; background: #0d1117; border-top: solid #30363d; align: center middle; }
     #attachments-bar { height: 2; width: 100%; background: #161b22; border-bottom: solid #30363d; padding: 0 1; display: none; color: #58a6ff; text-style: italic; }
     #input-box { width: 100%; height: 3; border: round #30363d; background: #161b22; }
     #input-box:focus { border: round #58a6ff; }
+    #permission-bar { height: auto; max-height: 4; background: #161b22; border-top: solid #30363d; padding: 0 1; display: none; }
+    #permission-bar:focus { border-top: solid #58a6ff; background: #21262d; }
+    #permission-bar-text { width: 100%; color: #c9d1d9; }
     """
 
     def __init__(self):
@@ -75,11 +85,13 @@ class AgentHarnessApp(App):
         self.ctx = None
         self.registry = None
         self.gate = None
+        self.permission_broker = None
         self.mcp_clients = []
         self.agent_loop = None
         self.attached_files = []
         self.attached_images = []
         self.debug_mode = False
+        self._debug_refresh_lock = asyncio.Lock()
         self.verbose_mode = False
         self.pending_mode = None
         self.pending_question = None
@@ -98,9 +110,13 @@ class AgentHarnessApp(App):
                 yield Label("🪲 Panel de Debug", id="debug-header")
                 yield ListView(id="debug-list")
                 yield Tree("🤖 Flujo de Agentes", id="agent-flow-tree")
-        with Vertical(id="input-container"):
-            yield Static("", id="attachments-bar")
-            yield FileAwareInput(placeholder="Escribe tu mensaje... (Ctrl+U para limpiar)", id="input-box")
+                yield Label("🔐 Peticiones pendientes", id="permission-header")
+                yield ListView(id="permission-list")
+        with Vertical(id="bottom-dock"):
+            yield PermissionBar(id="permission-bar")
+            with Vertical(id="input-container"):
+                yield Static("", id="attachments-bar")
+                yield FileAwareInput(placeholder="Escribe tu mensaje... (Ctrl+U para limpiar)", id="input-box")
 
     async def on_mount(self) -> None:
         await self.initialize_agent()
@@ -187,8 +203,12 @@ class AgentHarnessApp(App):
                 except Exception as e:
                     await self.write_to_chat(f"❌ Error conectando MCP {name}: {e}", type="system")
 
-        # 4. Permisos
-        self.gate = PermissionGate(ask_user=self.request_permission)
+        # 4. Permisos: la TUI observa la cola, pero no bloquea al agente con un
+        # modal. Cada subagente hereda el broker con su propio sessionID.
+        self.permission_broker = PermissionBroker()
+        self.permission_broker.add_listener(self._on_permission_request)
+        self.gate = PermissionGate(
+            broker=self.permission_broker, session_id="main")
 
         # 5. Subagente Reviewer (Legacy)
         reviewer_tools = ToolRegistry()
@@ -341,6 +361,10 @@ class AgentHarnessApp(App):
         return f"{clean_input}\n\n{skills_context}"
 
     async def request_permission(self, tool_name: str, signature: str, args: dict, diff_text: str | None = None) -> str:
+        """Modal directo, conservado para llamadores antiguos.
+
+        El gate de la TUI ya no lo usa: sus `ask` pasan por `permission_broker`.
+        """
         args_str = ""
         for k, v in args.items():
             if k in ("content", "edits") and diff_text:
@@ -375,6 +399,42 @@ class AgentHarnessApp(App):
         self.query_one("#input-box", FileAwareInput).focus()
         return result
 
+    async def _on_permission_request(self, request) -> None:
+        """Avisa sin modal: la petición queda lista para responder por su ID."""
+        await self.write_to_chat(
+            f"🔐 **Permiso pendiente** `{request.request_id}` · "
+            f"sesión `{request.session_id}` · `{request.tool_name}` → "
+            f"`{request.signature}`. `Ctrl+P` → ↑/↓ y `y`/`a`/`n`, "
+            f"o `/permissions reply {request.request_id} once|always|reject`.",
+            type="system",
+        )
+        await self._refresh_permission_bar()
+        if self.debug_mode:
+            await self._refresh_debug_list()
+
+    async def _refresh_permission_bar(self) -> None:
+        await self.query_one("#permission-bar", PermissionBar).refresh_requests()
+
+    async def action_focus_permissions(self) -> None:
+        bar = self.query_one("#permission-bar", PermissionBar)
+        if not bar.requests:
+            await self.write_to_chat("No hay peticiones pendientes.", type="system")
+            return
+        await bar.refresh_requests()
+        bar.focus()
+
+    @work(group="permissions", exclusive=False)
+    async def process_permission_command(self, command: str) -> None:
+        """Atiende `/permissions ...` sin cancelar el worker de conversación."""
+        await self.write_to_chat(f"⚙️ Ejecutando comando: {command}", type="system")
+        try:
+            await handle_command(command, self.ctx, self.state,
+                                 get_llm(self.state["provider"]), self)
+        except Exception as e:
+            await self.write_to_chat(f"❌ Error en comando: {e}", type="system")
+        finally:
+            await self._refresh_permission_bar()
+
     async def action_toggle_debug(self) -> None:
         self.debug_mode = not self.debug_mode
         panel = self.query_one("#debug-panel")
@@ -402,6 +462,11 @@ class AgentHarnessApp(App):
             asyncio.create_task(self._refresh_debug_list())
 
     async def _refresh_debug_list(self):
+        """Serializa los refrescos: varias peticiones pueden llegar a la vez."""
+        async with self._debug_refresh_lock:
+            await self._refresh_debug_list_unlocked()
+
+    async def _refresh_debug_list_unlocked(self):
         list_view = self.query_one("#debug-list", ListView)
         await list_view.clear()
         events = get_debug_events()
@@ -418,26 +483,39 @@ class AgentHarnessApp(App):
         flow = get_agent_flow()
         if not flow:
             tree.root.add("No hay actividad de agentes aún.")
-            return
-        root = tree.root
-        agent_nodes = {}
-        for entry in flow:
-            agent = entry["agent"]
-            action = entry["action"]
-            timestamp = entry["timestamp"]
-            if agent not in agent_nodes:
-                agent_nodes[agent] = root.add(f"🤖 {agent}")
-            if action == "start":
-                agent_nodes[agent].add(f"▶️ start ({timestamp})")
-            elif action == "end":
-                agent_nodes[agent].add(f"✅ end ({timestamp})")
-            elif action == "handoff":
-                agent_nodes[agent].add(f"🔄 handoff ({timestamp})")
-            else:
-                agent_nodes[agent].add(f"❓ {action} ({timestamp})")
-        tree.root.expand()
-        for node in agent_nodes.values():
-            node.expand()
+        else:
+            root = tree.root
+            agent_nodes = {}
+            for entry in flow:
+                agent = entry["agent"]
+                action = entry["action"]
+                timestamp = entry["timestamp"]
+                if agent not in agent_nodes:
+                    agent_nodes[agent] = root.add(f"🤖 {agent}")
+                if action == "start":
+                    agent_nodes[agent].add(f"▶️ start ({timestamp})")
+                elif action == "end":
+                    agent_nodes[agent].add(f"✅ end ({timestamp})")
+                elif action == "handoff":
+                    agent_nodes[agent].add(f"🔄 handoff ({timestamp})")
+                else:
+                    agent_nodes[agent].add(f"❓ {action} ({timestamp})")
+            tree.root.expand()
+            for node in agent_nodes.values():
+                node.expand()
+
+        permission_list = self.query_one("#permission-list", ListView)
+        await permission_list.clear()
+        broker = self.permission_broker
+        pending = broker.list_pending() if broker else []
+        if not pending:
+            permission_list.append(ListItem(Label("Sin peticiones pendientes.")))
+        else:
+            for request in pending:
+                permission_list.append(ListItem(Label(
+                    f"`{request.request_id}` · {request.session_id} · "
+                    f"{request.tool_name}: {request.signature}"
+                )))
 
     async def on_list_view_selected(self, event: ListView.Selected) -> None:
         if not event.item.id or not event.item.id.startswith("log-"):
@@ -478,7 +556,7 @@ class AgentHarnessApp(App):
         loading.display = False
         self.query_one("#input-box", FileAwareInput).focus()
 
-    @work(exclusive=True)
+    @work(exclusive=True, group="conversation")
     async def process_input(self, user_input: str):
         loading = self.query_one("#loading-indicator", LoadingIndicator)
         if user_input.startswith("/"):
@@ -618,6 +696,13 @@ class AgentHarnessApp(App):
             await self.write_to_chat(f"❌ **Error inesperado en la TUI:** {e}", type="system")
         finally:
             loading.display = False
+            # Cerrar el generador ejecuta el `finally` de AgentLoop.stream():
+            # libera el contexto de hooks y la observación de Langfuse aunque
+            # hayamos salido por `break`, timeout o excepción.
+            try:
+                await stream_generator.aclose()
+            except Exception as e:
+                logger.warning(f"No se pudo cerrar el stream: {e}")
 
     async def on_input_submitted(self, event: Input.Submitted) -> None:
         user_text = event.value.strip()
@@ -625,6 +710,12 @@ class AgentHarnessApp(App):
             return
 
         event.input.value = ""
+
+        parts = user_text.split(maxsplit=2)
+        if len(parts) >= 2 and parts[0] == "/permissions" and parts[1] in ("pending", "reply"):
+            self.process_permission_command(user_text)
+            return
+
         user_text = await self._expand_skills(user_text)
 
         if self.attached_images:
@@ -686,6 +777,27 @@ class AgentHarnessApp(App):
         self.attached_images = []
         self.update_attachments_bar()
 
+    async def _close_llms(self) -> None:
+        """Libera los clientes LLM propios de la app, una sola vez cada uno."""
+        candidates = []
+        if self.agent_loop and getattr(self.agent_loop, "llm", None):
+            candidates.append(self.agent_loop.llm)
+        critic = getattr(self, "critic_tool", None)
+        if critic and getattr(critic, "llm", None):
+            candidates.append(critic.llm)
+        if self.registry:
+            for tool_name in ("delegate_to_reviewer", "delegate_task"):
+                tool = self.registry.get(tool_name)
+                if tool and getattr(tool, "llm", None):
+                    candidates.append(tool.llm)
+
+        seen = set()
+        for llm in candidates:
+            if id(llm) in seen:
+                continue
+            seen.add(id(llm))
+            await close_llm(llm)
+
     async def on_unmount(self) -> None:
         if self.ctx:
             self.session_manager.save(self.ctx, self.agent_loop)
@@ -694,6 +806,7 @@ class AgentHarnessApp(App):
                 await client.disconnect()
             except:
                 pass
+        await self._close_llms()
 
 
 def run_tui():

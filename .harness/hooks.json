@@ -1,5 +1,26 @@
 {
   "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "https://127.0.0.1:52253/context",
+            "timeout": 2
+          },
+          {
+            "type": "prompt",
+            "prompt": "Resume el evento para el modelo",
+            "provider": "fake"
+          },
+          {
+            "type": "agent",
+            "prompt": "Revisa el prompt",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "bash",
@@ -7,6 +28,16 @@
           {
             "type": "command",
             "command": "python3 .harness/hooks/no_delete.py"
+          },
+          {
+            "type": "prompt",
+            "prompt": "Bloquea cualquier rm",
+            "if": "bash:rm *"
+          },
+          {
+            "type": "http",
+            "url": "https://127.0.0.1:52253/deny",
+            "if": "bash:ls *"
           }
         ]
       }

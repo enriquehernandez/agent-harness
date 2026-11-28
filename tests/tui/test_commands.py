@@ -182,7 +182,10 @@ async def test_cmd_reload_tools_disconnects_mcp_clients(mock_app, ctx):
 @pytest.mark.asyncio
 async def test_cmd_shortcuts(mock_app, ctx):
     assert await handle_command("/shortcuts", ctx, {}, None, mock_app) is True
-    assert "Atajos de Teclado" in mock_app.write_to_chat.call_args[0][0]
+    text = mock_app.write_to_chat.call_args[0][0]
+    assert "Atajos de Teclado" in text
+    assert "`Ctrl + P`" in text
+    assert "`y` / `a` / `n`" in text
 
 
 @pytest.mark.asyncio
@@ -894,6 +897,35 @@ async def test_cmd_cost_no_usage(mock_app, ctx):
 
 
 @pytest.mark.asyncio
+async def test_cmd_model_change_closes_previous_llm(mock_app, ctx):
+    previous = MagicMock()
+    previous.close = AsyncMock()
+    new_llm = MagicMock()
+
+    with patch("app.tui.commands.get_llm", return_value=new_llm):
+        assert await handle_command(
+            "/model gpt-4o", ctx, {"provider": "fake"}, previous, mock_app) is True
+
+    previous.close.assert_awaited_once_with()
+    assert mock_app.agent_loop.llm is new_llm
+
+
+@pytest.mark.asyncio
+async def test_cmd_provider_change_closes_previous_llm(mock_app, ctx):
+    previous = MagicMock()
+    previous.close = AsyncMock()
+    new_llm = MagicMock()
+    mock_app.agent_loop = MagicMock()
+
+    with patch("app.tui.commands.get_llm", return_value=new_llm):
+        assert await handle_command(
+            "/provider fake", ctx, {}, previous, mock_app) is True
+
+    previous.close.assert_awaited_once_with()
+    assert mock_app.agent_loop.llm is new_llm
+
+
+@pytest.mark.asyncio
 async def test_cmd_provider_show_change_and_error(mock_app, ctx):
     """Cubre todas las ramas de /provider (mostrar, cambiar y error)."""
     llm = MagicMock()
@@ -1077,3 +1109,128 @@ async def test_cmd_help_and_autocomplete_include_response_modes(mock_app, ctx):
         assert f"`{command}`" in help_text
         assert instruction in mode_message(command)
     assert "no cambian las reglas" in mode_message("/truth")
+
+
+@pytest.mark.asyncio
+async def test_cmd_doctor_reports_broken_mcp_config(tmp_path, monkeypatch,
+                                                    mock_app, ctx):
+    """Un mcp_config.json corrupto se informa como problema de salud."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "mcp_config.json").write_text("{roto", encoding="utf-8")
+    mock_app.session_manager = MagicMock()
+    mock_app.session_manager.list_sessions.return_value = []
+
+    await handle_command("/doctor", ctx, {}, None, mock_app)
+
+    output = mock_app.write_to_chat.call_args[0][0]
+    assert "Error parseando `mcp_config.json`" in output
+    assert "problema(s) crítico(s)" in output
+
+
+@pytest.mark.asyncio
+async def test_cmd_permissions_pending_lists_requests(mock_app, ctx):
+    request = MagicMock(
+        request_id="req-abc123",
+        session_id="a2a:reviewer",
+        tool_name="bash",
+        signature="bash:ls",
+    )
+    mock_app.permission_broker = MagicMock()
+    mock_app.permission_broker.list_pending.return_value = [request]
+
+    assert await handle_command("/permissions pending", ctx, {}, None, mock_app) is True
+
+    text = mock_app.write_to_chat.call_args[0][0]
+    assert "req-abc123" in text
+    assert "a2a:reviewer" in text
+    assert "bash:ls" in text
+
+
+@pytest.mark.asyncio
+async def test_cmd_permissions_pending_without_requests(mock_app, ctx):
+    mock_app.permission_broker = MagicMock()
+    mock_app.permission_broker.list_pending.return_value = []
+
+    await handle_command("/permissions pending", ctx, {}, None, mock_app)
+
+    assert "No hay peticiones pendientes" in mock_app.write_to_chat.call_args[0][0]
+
+
+@pytest.mark.asyncio
+async def test_cmd_permissions_pending_without_broker(mock_app, ctx):
+    mock_app.permission_broker = None
+
+    await handle_command("/permissions pending", ctx, {}, None, mock_app)
+
+    text = mock_app.write_to_chat.call_args[0][0]
+    assert "No hay cola de permisos activa" in text
+    assert mock_app.write_to_chat.call_args.kwargs["type"] == "system"
+
+
+@pytest.mark.asyncio
+async def test_cmd_permissions_reply_without_broker(mock_app, ctx):
+    mock_app.permission_broker = None
+
+    await handle_command("/permissions reply req-abc123 once", ctx, {}, None, mock_app)
+
+    assert "No hay cola de permisos activa" in mock_app.write_to_chat.call_args[0][0]
+    assert mock_app.write_to_chat.call_args.kwargs["type"] == "system"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "answer,expected",
+    [("y", "y"), ("always", "always"), ("n", "n")],
+)
+async def test_cmd_permissions_reply_forwards_answer(mock_app, ctx, answer, expected):
+    broker = MagicMock()
+    broker.reply.return_value = True
+    mock_app.permission_broker = broker
+
+    assert await handle_command(
+        f"/permissions reply req-abc123 {answer}", ctx, {}, None, mock_app) is True
+
+    broker.reply.assert_called_once_with("req-abc123", expected)
+    assert "req-abc123" in mock_app.write_to_chat.call_args[0][0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "command",
+    [
+        "/permissions reply",
+        "/permissions reply req-abc123",
+        "/permissions reply req-abc123 once extra",
+    ],
+)
+async def test_cmd_permissions_reply_requires_arguments(mock_app, ctx, command):
+    broker = MagicMock()
+    mock_app.permission_broker = broker
+
+    await handle_command(command, ctx, {}, None, mock_app)
+
+    broker.reply.assert_not_called()
+    assert "Uso:" in mock_app.write_to_chat.call_args[0][0]
+
+
+@pytest.mark.asyncio
+async def test_cmd_permissions_reply_invalid_answer(mock_app, ctx):
+    broker = MagicMock()
+    broker.reply.side_effect = ValueError("Respuesta no válida: quizá")
+    mock_app.permission_broker = broker
+
+    await handle_command("/permissions reply req-abc123 quizá", ctx, {}, None, mock_app)
+
+    assert "Respuesta no válida" in mock_app.write_to_chat.call_args[0][0]
+    assert mock_app.write_to_chat.call_args.kwargs["type"] == "system"
+
+
+@pytest.mark.asyncio
+async def test_cmd_permissions_reply_unknown_request(mock_app, ctx):
+    broker = MagicMock()
+    broker.reply.return_value = False
+    mock_app.permission_broker = broker
+
+    await handle_command("/permissions reply req-inexistente once", ctx, {}, None, mock_app)
+
+    assert "No hay petición pendiente" in mock_app.write_to_chat.call_args[0][0]

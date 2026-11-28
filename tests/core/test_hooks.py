@@ -976,6 +976,55 @@ async def test_http_hook_posts_event_and_buffers_context(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_http_hook_uses_configured_ca_file(tmp_path):
+    """Una CA local configurada se pasa a httpx sin desactivar verify."""
+    manager = _http_manager(tmp_path)
+    response = MagicMock(status_code=200, text=json.dumps({
+        "additionalContext": "confía en el CA local"}))
+    cm, _ = _fake_http(response=response)
+
+    with patch.object(hooks_module.settings, "HOOK_TLS_CA_FILE", "/tmp/ca.pem"), \
+            patch.object(hooks_module.httpx, "AsyncClient", return_value=cm) \
+            as factory:
+        outcome = await manager.emit(HookEvent("PreToolUse", tool_name="bash"))
+
+    factory.assert_called_once_with(timeout=2, verify="/tmp/ca.pem")
+    assert "confía en el CA local" in outcome.additional_context
+
+
+@pytest.mark.asyncio
+async def test_http_hook_without_ca_file_keeps_default_verification(tmp_path):
+    """Sin CA configurada se mantiene la verificación por defecto de httpx."""
+    manager = _http_manager(tmp_path)
+    response = MagicMock(status_code=200, text="")
+    cm, _ = _fake_http(response=response)
+
+    with patch.object(hooks_module.settings, "HOOK_TLS_CA_FILE", ""), \
+            patch.object(hooks_module.httpx, "AsyncClient", return_value=cm) \
+            as factory:
+        await manager.emit(HookEvent("PreToolUse", tool_name="bash"))
+
+    factory.assert_called_once_with(timeout=2)
+
+
+@pytest.mark.asyncio
+async def test_http_hook_entry_ca_file_takes_precedence(tmp_path):
+    """Cada hook puede declarar su CA sin depender de variables globales."""
+    handler = {"type": "http", "url": "http://127.0.0.1:8000/hook",
+               "ca_file": "/tmp/hook-ca.pem"}
+    manager = _http_manager(tmp_path, handler)
+    response = MagicMock(status_code=200, text="")
+    cm, _ = _fake_http(response=response)
+
+    with patch.object(hooks_module.settings, "HOOK_TLS_CA_FILE", "/tmp/global.pem"), \
+            patch.object(hooks_module.httpx, "AsyncClient", return_value=cm) \
+            as factory:
+        await manager.emit(HookEvent("PreToolUse", tool_name="bash"))
+
+    factory.assert_called_once_with(timeout=2, verify="/tmp/hook-ca.pem")
+
+
+@pytest.mark.asyncio
 async def test_http_hook_ignores_error_status_and_records_it(tmp_path):
     manager = _http_manager(tmp_path)
     cm, _ = _fake_http(response=MagicMock(status_code=500, text=""))
@@ -1008,6 +1057,40 @@ def _prompt_manager(tmp_path, llm=None, handler=None):
     config = _write_config(tmp_path / "hooks.json", {"hooks": {
         "Stop": [{"hooks": [handler]}]}})
     return HookManager(config_file=config, llm=llm, timeout=2)
+
+
+@pytest.mark.asyncio
+async def test_prompt_hook_closes_llm_created_from_config(tmp_path):
+    """El LLM que crea el hook es suyo: se cierra al terminar."""
+    from app.core.llm.base import LLMResponse
+
+    llm = MagicMock()
+    llm.chat = AsyncMock(return_value=LLMResponse(content="Continúa"))
+    llm.close = AsyncMock()
+    manager = _prompt_manager(tmp_path)
+
+    with patch("app.core.llm.get_llm", return_value=llm):
+        await manager.emit(HookEvent("Stop"))
+
+    llm.close.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_agent_hook_closes_llm_created_from_config(tmp_path):
+    """El subagente de un hook también libera su cliente al terminar."""
+    config = _write_config(tmp_path / "hooks.json", {"hooks": {
+        "Stop": [{"hooks": [{"type": "agent", "prompt": "revisa"}]}]}})
+    manager = HookManager(config_file=config, timeout=2)
+    llm = MagicMock()
+    llm.close = AsyncMock()
+
+    with patch("app.core.llm.get_llm", return_value=llm), \
+            patch("app.core.harness.subagents.DelegateTool.run",
+                  new_callable=AsyncMock,
+                  return_value=ToolResult(success=True, content="ok")):
+        await manager.emit(HookEvent("Stop"))
+
+    llm.close.assert_awaited_once_with()
 
 
 @pytest.mark.asyncio
@@ -1453,3 +1536,9 @@ async def test_command_hook_guard_blocks_unsafe_command_before_spawn(tmp_path):
     shell.assert_not_called()
     assert outcome.denied is False
     assert "shell" in manager.errors["Stop|command|echo hola; rm -rf /"]
+
+
+def test_hook_matcher_ignores_empty_alternatives():
+    """Un separador `|` con alternativas vacías no coincide con nada."""
+    assert HookRegistry._matches(" || bash ", "bash") is True
+    assert HookRegistry._matches(" || ", "bash") is False

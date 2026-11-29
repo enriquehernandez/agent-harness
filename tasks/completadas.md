@@ -2,6 +2,42 @@
 
 > Cada tarea registrada debe cumplir `tasks/DEFINITION_OF_DONE.md`: tests/cobertura, pasos de verificación en TUI documentados en `Prueba en TUI`, seguridad, documentación y puerta de commit. Los pasos de las entradas históricas quedan escritos para poder repetirlos; ejecutarlos o confirmarlos antes de proponer cualquier commit.
 
+## P1.6 Crítico: parseo estricto y fail-closed
+
+- **Objetivo:** que solo el veredicto exacto `APPROVED` apruebe y que un error del LLM o una respuesta ambigua se trate como «no aprobado» sin llamadas extra al crítico.
+- **Diseño elegido:** `_parse_verdict()` en `app/tools/critic.py` acepta solo `APPROVED` (con espacios) y normaliza `REJECTED`/`REJECTED: motivo` a un único formato; cualquier otro texto se rechaza con un motivo explícito. El crítico hace una sola `llm.chat()`: en excepción devuelve `success=False` con contenido `REJECTED: …` y el error en `ToolResult.error`, sin reintentos que añadan coste. `AgentLoop._critic_rejection()` unifica `run()` y `stream()` y considera no aprobado tanto un `REJECTED` como un `ToolResult` fallido, con motivo genérico si el contenido está vacío.
+- **Estado:** Completada. Cambios en `app/tools/critic.py` y `app/core/harness/loop.py`; documentado en `docs/herramientas.md`, `docs/arquitectura.md` y `PRODUCT_BLUEPRINT/02_COMPONENTS/01_harness_loop.md`.
+- **Tests:** 13 casos nuevos en `tests/core/test_critic.py` y `tests/core/test_agent_loop.py` (TDD: 10 fallaron antes del código, incluidos `NOT APPROVED`, `APPROVED with caveats`, veredicto inventado, error del LLM y fallo del crítico en ambos caminos del loop); `uv run tom test` → 775 passed, 100 %; `uv run tom test-integration` → 9 passed.
+- **Prueba en TUI:** con `LLM_PROVIDER=fake`, `DATA_DIR` temporal y `app.run_test()`, el crítico de la TUI falló una vez (`Exception("API caída")`) y aprobó la siguiente: el chat no mostró el borrador como definitivo, `app.ctx` contuvo `[SISTEMA - FEEDBACK DEL CRÍTICO]: … No se pudo verificar la respuesta (API caída). Corrige el error y responde de nuevo.`, la respuesta final fue `Corregido`, el crítico se llamó 2 veces y el LLM principal 2 (sin llamadas extra). F1 mostró `Error en el crítico: API caída` y `Respuesta rechazada por el crítico (Intento 1/2). Reintentando...`. En el mismo proceso, `NOT APPROVED` devolvió `REJECTED: Veredicto inesperado del crítico: NOT APPROVED …` en una sola llamada, y `APPROVED` siguió aprobando.
+- **DoD:** ✅ tests/cobertura · ✅ TUI · ✅ seguridad (sin secretos ni llamadas reales) · ✅ docs · ⛔ pendiente de aprobación explícita para commit.
+
+## P1.5 Robustecer el proveedor OpenAI-compatible
+
+- **Objetivo:** separar la ventana de contexto del límite de salida, tolerar argumentos de tool malformados, no perder deltas sin `index` (ni fallar con índices huecos) y evitar IDs de tool call duplicados.
+- **Diseño elegido:** `context_window` (128000 por defecto, con `max_tokens` como alias legacy) es solo la ventana de compactación; `max_output_tokens` (opcional) es el único valor que se envía a la API como `max_tokens`, y un `max_tokens` explícito del caller prevalece. `_parse_tool_arguments()` degrada a `{}` con aviso si el JSON no es un objeto; el streaming acumula deltas en un dict por índice y reasocia los que no traen `index` por `id` o al último call abierto; `_unique_tool_call_id()` desduplica IDs con sufijos en `chat()` y en el stream.
+- **Estado:** Completada. Cambio en `app/core/llm/providers/openai_provider.py`; documentado en `docs/herramientas.md`.
+- **Tests:** 12 tests nuevos en `tests/core/test_openai_provider.py` (TDD: los 7 iniciales fallaron antes del código), incluyendo alias legacy, JSON no objeto, matching por id y call sin nombre; `uv run tom test` → 762 passed, 100 %; `uv run tom test-integration` → 9 passed.
+- **Prueba en TUI:** con `LLM_PROVIDER=openai`, `OPENAI_API_KEY` de prueba, `DATA_DIR` temporal y `AsyncOpenAI` mockeado, arrancar la app con `app.run_test()`: el prompt «hola proveedor» entrega los chunks `Respuesta del proveedor ` y `completado` más el `usage` al loop (sin el mock correcto, el provider lanzaba `'str' object has no attribute 'choices'`). `/provider` muestra «Configuración Actual», `/model` «Modelo Actual», `/tokens` «Uso de Tokens», `/cost` «Coste» y `/trace` «Traza de la Última Llamada», todos presentes en el chat. Llamadas directas sobre el proveedor de la TUI: `chat()` con dos IDs vacíos devuelve `call_my_tool` y `call_my_tool_2`, con `arguments` `{}` para el JSON roto; un stream con un delta sin `index`/`id` seguido de `1}` devuelve un único `tool_call` con `{"a": 1}`.
+- **DoD:** ✅ tests/cobertura · ✅ TUI · ✅ seguridad (sin secretos ni llamadas reales; claves de prueba) · ✅ docs · ⛔ pendiente de aprobación explícita para commit.
+
+## P1.4 Aislar el contexto de hooks entre loops concurrentes
+
+- **Objetivo:** que dos loops concurrentes (por ejemplo, agentes A2A en paralelo) no se roben el `additionalContext` de los hooks.
+- **Diseño elegido:** `HookManager.pending_context` pasa a ser una propiedad respaldada por una `ContextVar` privada, creada por instancia del manager. Cada task ve solo el valor que escribió su propio evento; el resto de la API (`emit()` y `drain_context()`) no cambia, y se conserva el uso de `monkeypatch.setattr(..., "pending_context", ...)` en los tests.
+- **Estado:** Completada. Cambio en `app/core/harness/hooks.py`; documentado en `docs/herramientas.md` y `PRODUCT_BLUEPRINT/02_COMPONENTS/11_hooks.md`.
+- **Tests:** `tests/core/test_agent_loop.py::test_concurrent_loops_isolate_hook_context` (TDD, en rojo antes del código: el loop A recibía el contexto de B); `uv run tom test` → 750 passed, 100 %; `uv run tom test-integration` → 9 passed.
+- **Prueba en TUI:** con `LLM_PROVIDER=fake` y `DATA_DIR` temporal con dos hooks `command` (`UserPromptSubmit` que devuelve `contexto-<prompt>` y `PreToolUse` con `if: bash:ls *` que bloquea), arrancar la app con `app.run_test()`: `/hooks` lista ambos sin «descartados»; al enviar `hola`, la primera llamada al LLM recibe `[SISTEMA - CONTEXTO ADICIONAL DE HOOK]: contexto-hola`; `emit(PreToolUse, bash, "ls -la")` devuelve `denied`; F1 muestra `🪝 UserPromptSubmit · command · ok` y `🪝 PreToolUse · command · denied · [bash]`. Dentro del mismo event loop, dos `AgentLoop` concurrentes con barrera reciben cada uno solo `ctx-A` o `ctx-B`, sin mezclarse.
+- **DoD:** ✅ tests/cobertura · ✅ TUI · ✅ seguridad · ✅ docs · ⛔ pendiente de aprobación explícita para commit.
+
+## P1.3 Guardar la respuesta cuando un hook `Stop` bloquea
+
+- **Objetivo:** que la respuesta bloqueada por un hook `Stop` quede en el contexto antes del feedback, igual que en la rama del crítico, para que el modelo pueda corregirla viéndola.
+- **Diseño elegido:** `_emit_stop_with_feedback()` acepta el texto final y lo guarda con `ctx.add_assistant()` solo cuando el hook devuelve `denied`, antes de inyectar el feedback. Se aplica en las tres ramas que tienen una respuesta (`run()`, `stream()` normal y límite de reflexiones); la rama de iteraciones agotadas no añade nada porque ya registró la respuesta anterior.
+- **Estado:** Completada. Cambio en `app/core/harness/loop.py`; documentado en `docs/herramientas.md`.
+- **Tests:** `tests/core/test_agent_loop.py::test_loop_run_stop_block_adds_feedback_and_continues` y `::test_loop_stream_stop_block_adds_feedback_and_continues` (TDD, en rojo antes del código); `uv run tom test` → 749 passed, 100 %.
+- **Prueba en TUI:** con `LLM_PROVIDER=fake`, `DATA_DIR` temporal y un hook `Stop` de tipo `command` que bloquea solo la primera vez, arrancar la app con `app.run_test()` y enviar un prompt: el historial entregado al modelo en la segunda llamada trae `{'role': 'assistant', 'content': 'Simulated response by FakeLLM.'}` inmediatamente antes de `[SISTEMA - FEEDBACK DE HOOK]: Revisa la respuesta`. Sin el arreglo, ahí habría un mensaje de usuario.
+- **DoD:** ✅ tests/cobertura · ✅ TUI · ✅ seguridad · ✅ docs · ✅ commit `7d2f276` aprobado.
+
 ## Hooks `http` con HTTPS local y HTTP plano
 
 - **Objetivo:** que los hooks `http` funcionen en la TUI con URLs `https` que usan un certificado autocertificado local, sin desactivar la verificación TLS, y que sigan funcionando con `http`.

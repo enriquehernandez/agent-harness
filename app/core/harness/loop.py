@@ -75,8 +75,14 @@ class AgentLoop:
         ctx.add_user(f"[SISTEMA - FEEDBACK DE HOOK]: {reason}")
         return True
 
-    async def _emit_stop_with_feedback(self, ctx: ContextManager) -> bool:
+    async def _emit_stop_with_feedback(
+        self, ctx: ContextManager, final: str | None = None,
+    ) -> bool:
         outcome = await emit_hook(HookEvent(hook_event_name="Stop"))
+        if outcome.denied is True and final is not None:
+            # Igual que en la rama del crítico: el modelo debe ver qué respuesta
+            # se bloquea antes de recibir el feedback para poder corregirla.
+            ctx.add_assistant(final)
         return self._apply_hook_feedback(
             outcome, ctx, "El hook pidió revisar la respuesta.")
 
@@ -105,6 +111,19 @@ class AgentLoop:
             return
         ctx.remove_hook_context()
         hook_manager.drain_context()
+
+    @staticmethod
+    def _critic_rejection(critique: ToolResult) -> str | None:
+        """Motivo de rechazo del crítico; `None` solo si aprobó explícitamente.
+
+        Un `ToolResult` fallido cuenta como no aprobado: un error del LLM del
+        crítico no debe dejar pasar la respuesta sin revisar.
+        """
+        content = (critique.content or "").strip()
+        if critique.success and not content.startswith("REJECTED"):
+            return None
+        return (content.replace("REJECTED:", "", 1).strip()
+                or "El crítico no pudo verificar la respuesta.")
 
     async def run(
         self,
@@ -138,10 +157,9 @@ class AgentLoop:
                         proposed_response=final,
                         agent_rules=self.agent_rules or "Sigue las instrucciones del sistema.",
                     )
-                    if critique.success and critique.content.startswith("REJECTED"):
+                    critique_msg = self._critic_rejection(critique)
+                    if critique_msg is not None:
                         reflection_attempts += 1
-                        critique_msg = critique.content.replace(
-                            "REJECTED:", "").strip()
                         logger.warning(
                             f"La respuesta fue rechazada por el crítico (Intento {reflection_attempts}/2).")
                         ctx.add_assistant(final)
@@ -149,7 +167,7 @@ class AgentLoop:
                             f"[SISTEMA - FEEDBACK DEL CRÍTICO]: Tu respuesta anterior fue rechazada por este motivo: {critique_msg}. Corrige el error y responde de nuevo.")
                         continue
 
-                if await self._emit_stop_with_feedback(ctx):
+                if await self._emit_stop_with_feedback(ctx, final):
                     continue
                 self._finish_hook_context(ctx)
                 ctx.add_assistant(final)
@@ -241,7 +259,7 @@ class AgentLoop:
                         if reflection_attempts >= 2:
                             yield AgentEvent(type="text_chunk", data={
                                 "text": "\n\n⚠️ Se alcanzó el límite de reflexiones. Aceptando respuesta actual.\n\n"})
-                            if await self._emit_stop_with_feedback(ctx):
+                            if await self._emit_stop_with_feedback(ctx, full_content):
                                 continue
                             cost = await self._calculate_total_cost(usage_total)
                             self._langfuse_update(
@@ -267,10 +285,9 @@ class AgentLoop:
                             agent_rules=rules,
                         )
 
-                        if critique_result.success and critique_result.content.startswith("REJECTED"):
+                        critique_msg = self._critic_rejection(critique_result)
+                        if critique_msg is not None:
                             reflection_attempts += 1
-                            critique_msg = critique_result.content.replace(
-                                "REJECTED:", "").strip()
                             logger.warning(
                                 f"Respuesta rechazada por el crítico (Intento {reflection_attempts}/2). Reintentando...")
                             ctx.add_assistant(full_content)
@@ -280,7 +297,7 @@ class AgentLoop:
                                 "text": f"\n\n⚠️ Corrección aplicada: {critique_msg}\n\n"})
                             continue
 
-                    if await self._emit_stop_with_feedback(ctx):
+                    if await self._emit_stop_with_feedback(ctx, full_content):
                         continue
                     cost = await self._calculate_total_cost(usage_total)
                     self._langfuse_update(

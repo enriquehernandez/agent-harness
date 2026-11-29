@@ -11,18 +11,6 @@ Sin tareas pendientes.
 
 ## P1 — Funcionales y estabilidad
 
-### P1.3 Guardar la respuesta cuando un hook `Stop` bloquea
-- `app/core/harness/loop.py` inyecta el feedback pero no llama a `ctx.add_assistant(...)`; el modelo critics lo que no ve. Igualar a la rama del crítico.
-
-### P1.4 Aislar el contexto de hooks entre loops concurrentes
-- `app/core/harness/hooks.py` usa un único `pending_context` global: dos loops A2A se roban el contexto. Sustituir por estado por sesión/`ContextVar`.
-
-### P1.5 Robustecer el proveedor OpenAI-compatible
-- `max_tokens` no se envía a la API pero sí se usa como ventana de contexto (`app/core/llm/providers/openai_provider.py`); `json.loads` sin guard; deltas sin `index` descartados y posible `IndexError`; IDs de tool call colisionantes.
-
-### P1.6 Crítico: parseo estricto y fail-closed
-- `app/tools/critic.py` acepta cualquier texto que contenga `APPROVED`, y un error del LLM cuenta como aprobación. Exigir respuesta exacta y tratar el error como "no aprobado" sin coste extra involuntario.
-
 ### P1.7 Modal de permisos: timeout y markup
 - `app/tui/app.py` usa `wait_for` sobre `push_screen_wait` con `shield`: el modal queda huérfano. Interpolar argumentos sin escapar en `app/tui/app.py` y `app/tui/modals/permission.py` permite `MarkupError` y falsear el texto. Escapar markup, cerrar la pantalla al caducar y serializar los modales con un `lock`. Es un parche temporal: la solución de fondo para background/paralelo es **P0.9**.
 

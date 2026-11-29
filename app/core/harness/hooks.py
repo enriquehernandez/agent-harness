@@ -335,10 +335,20 @@ class HookManager:
         self.llm = llm
         self.tools = tools
         self.permissions = permissions
-        self.pending_context = ""
+        self._pending_context: ContextVar[str] = ContextVar(
+            f"hook_pending_context_{id(self)}", default="")
         self.errors: dict[str, str] = {}
         self._mtime: float | None = None
         self.reload()
+
+    @property
+    def pending_context(self) -> str:
+        """Contexto de hooks del task actual, aislado entre loops concurrentes."""
+        return self._pending_context.get()
+
+    @pending_context.setter
+    def pending_context(self, value: str) -> None:
+        self._pending_context.set(value)
 
     @staticmethod
     def _handler_key(event_name: str, entry: dict) -> str:

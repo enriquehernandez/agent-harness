@@ -44,6 +44,29 @@ async def test_sqlite_store(tmp_path):
     assert len(await store.recall("Hello")) == 0
 
 
+def test_sqlite_store_creates_missing_parent_directory(tmp_path):
+    """El backend crea su directorio, igual que VectorStore."""
+    db_path = tmp_path / "nuevo" / "anidado" / "memory.db"
+    assert not db_path.parent.exists()
+
+    store = SQLiteStore(db_path=str(db_path))
+
+    assert db_path.exists()
+    assert store.db_path == str(db_path)
+
+
+def test_sqlite_store_with_relative_settings_path_survives_chdir(
+        tmp_path, monkeypatch):
+    """Tras `chdir(tmp_path)`, `.harness/memory.db` no existe todavía."""
+    from app.core.config import settings
+    monkeypatch.chdir(tmp_path)
+
+    SQLiteStore()
+
+    assert (tmp_path / ".harness" / "memory.db").exists()
+    assert settings.memory_db == settings.DATA_DIR / "memory.db"
+
+
 # ==========================================
 # SESSION FILES STORE
 # ==========================================
@@ -432,6 +455,29 @@ def mock_vector_model(monkeypatch):
     fake_model.embed.return_value = [embedding]
     monkeypatch.setattr(vector_module.VectorStore, "_model", fake_model)
     return fake_model
+
+
+def test_create_memory_store_vector_without_local_env(tmp_path, monkeypatch,
+                                                      mock_vector_model):
+    """El factory cubre el backend vectorial aunque CI use sqlite por defecto."""
+    from app.core.config import settings
+    from app.core.harness.memory.factory import create_memory_store
+    from app.core.harness.memory.backends.vector import VectorStore
+
+    monkeypatch.setattr(settings, "DATA_DIR", tmp_path)
+    store = create_memory_store("vector")
+
+    assert isinstance(store, VectorStore)
+    assert store.db_path == tmp_path / "vector.db"
+
+
+def test_vector_store_empty_preamble(tmp_path, mock_vector_model):
+    """Una BD vectorial vacía no inyecta memoria al system prompt."""
+    from app.core.harness.memory.backends.vector import VectorStore
+
+    store = VectorStore(db_path=tmp_path / "vec_empty_preamble.db")
+
+    assert store.preamble() == ""
 
 
 @pytest.mark.asyncio

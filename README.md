@@ -56,7 +56,7 @@ arquitectura, generar reportes HTML, etc.).
 
 El agente recuerda hechos importantes entre sesiones. Backends soportados:
 
-- **`sqlite`** (por defecto): FTS5 en `DATA_DIR/memory.db` (`.harness/memory.db` con el `DATA_DIR` por defecto).
+- **`sqlite`** (por defecto): FTS5 en `DATA_DIR/memory.db` (`.harness/memory.db` con el `DATA_DIR` por defecto). El backend crea `DATA_DIR` si no existe, así que el primer arranque funciona también en un directorio nuevo.
 - **`vector`**: Búsqueda semántica usando `sqlite-vec` + `fastembed`. Guarda en `DATA_DIR/vector.db` (`.harness/vector.db`).
 - **`files`**: Archivos Markdown legibles por humanos en `DATA_DIR/memory/`; mantiene un `summary.md` agregado.
 - **`memory`**: RAM (se pierde al reiniciar).

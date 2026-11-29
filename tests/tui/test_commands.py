@@ -809,6 +809,12 @@ async def test_cmd_doctor_memory_branches(tmp_path, monkeypatch, mock_app, ctx):
             assert "La base de datos SQLite (FTS5) aún no se ha creado" in mock_app.write_to_chat.call_args[
                 0][0]
 
+        # Vector no existe
+        with patch("app.core.config.settings.MEMORY_BACKEND", "vector"):
+            await handle_command("/doctor", ctx, {}, None, mock_app)
+            assert "La base de datos vectorial aún no se ha creado" in mock_app.write_to_chat.call_args[
+                0][0]
+
         # Files no existe
         with patch("app.core.config.settings.MEMORY_BACKEND", "files"):
             await handle_command("/doctor", ctx, {}, None, mock_app)

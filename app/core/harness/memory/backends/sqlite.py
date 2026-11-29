@@ -1,5 +1,6 @@
 import sqlite3
 from datetime import datetime
+from pathlib import Path
 from app.core.config import settings
 from app.core.harness.memory.base import MemoryStore, MemoryEntry
 
@@ -9,7 +10,11 @@ class SQLiteStore(MemoryStore):
         if db_path is None:
             db_path = str(settings.memory_db)  # 🔥 Usa la ruta centralizada
         self.db_path = db_path
-        self.conn = sqlite3.connect(db_path, check_same_thread=False)
+        # Igual que VectorStore y PermissionGate: la ruta puede ser relativa
+        # y el directorio no existir si el CWD cambió tras importar settings.
+        path = Path(db_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.conn = sqlite3.connect(str(path), check_same_thread=False)
         self._init_db()
 
     def _init_db(self):

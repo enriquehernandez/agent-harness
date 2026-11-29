@@ -2,6 +2,15 @@
 
 > Cada tarea registrada debe cumplir `tasks/DEFINITION_OF_DONE.md`: tests/cobertura, pasos de verificación en TUI documentados en `Prueba en TUI`, seguridad, documentación y puerta de commit. Los pasos de las entradas históricas quedan escritos para poder repetirlos; ejecutarlos o confirmarlos antes de proponer cualquier commit.
 
+## Fix Codecov: `SQLiteStore` crea el directorio padre
+
+- **Objetivo:** eliminar los 13 fallos reportados por Codecov (`sqlite3.OperationalError: unable to open database file`) en tests TUI que hacen `monkeypatch.chdir(tmp_path)`. No eran aleatorios: dependían de que `.env` local use `MEMORY_BACKEND=vector` (no versionado) mientras CI usa el default `sqlite`.
+- **Diseño elegido:** `SQLiteStore.__init__()` crea `Path(db_path).parent` con `mkdir(parents=True, exist_ok=True)` antes de conectar, igual que `VectorStore` y `PermissionGate`. No se toca la configuración ni el diseño de la TUI. Se añaden tests para que las ramas que antes solo se cubrían con `.env` local (`vector`) estén cubiertas también con el default de CI.
+- **Estado:** Completada. Cambio en `app/core/harness/memory/backends/sqlite.py`; documentado en `README.md` y `docs/herramientas.md`.
+- **Tests:** TDD: 2 tests de regresión en `tests/core/test_memory_backends.py` fallaron antes del código y pasaron después; 3 tests adicionales cubren el factory `vector`, `VectorStore.preamble()` vacío y la rama `vector` de `/doctor` con `MEMORY_BACKEND=sqlite`. Los 13 tests señalados por Codecov pasan con `MEMORY_BACKEND=sqlite`; `MEMORY_BACKEND=sqlite uv run tom test` y `uv run tom test` (entorno local) → 779 passed, 100 % en ambos; `MEMORY_BACKEND=sqlite uv run tom test-integration` → 9 passed.
+- **Prueba en TUI:** con `LLM_PROVIDER=fake`, `MEMORY_BACKEND=sqlite` y `DATA_DIR` relativo, se importó la app desde el repo, se cambió el CWD a un directorio temporal sin `.harness` y se arrancó `AgentHarnessApp().run_test()`: `[store] SQLiteStore .harness/memory.db True` (BD creada al arrancar). En esa sesión `/doctor` mostró «✅ Base de datos FTS5 en `.harness/memory.db`», `/memory clear` «🧹 Memoria limpiada.», `/memory migrate sqlite` «✅ Memoria migrada a sqlite y herramientas actualizadas.» y `/session list` terminó sin errores; se guardó la entrada `ci=sobrevive al reinicio` y la BD la contenía al salir. Al reiniciar la TUI sobre el mismo directorio se repitió `/doctor` y la entrada seguía en `app.memory_store` (`[recall] [('ci', 'sobrevive al reinicio')]`). Los datos temporales se borraron al terminar; no se tocó `.harness` real ni credenciales.
+- **DoD:** ✅ tests/cobertura · ✅ TUI · ✅ seguridad (sin secretos, sin red real, solo directorio temporal) · ✅ docs · ⛔ pendiente de aprobación explícita para commit.
+
 ## P1.6 Crítico: parseo estricto y fail-closed
 
 - **Objetivo:** que solo el veredicto exacto `APPROVED` apruebe y que un error del LLM o una respuesta ambigua se trate como «no aprobado» sin llamadas extra al crítico.

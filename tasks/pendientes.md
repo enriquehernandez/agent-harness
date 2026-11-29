@@ -11,9 +11,6 @@ Sin tareas pendientes.
 
 ## P1 — Funcionales y estabilidad
 
-### P1.6 Crítico: parseo estricto y fail-closed
-- `app/tools/critic.py` acepta cualquier texto que contenga `APPROVED`, y un error del LLM cuenta como aprobación. Exigir respuesta exacta y tratar el error como "no aprobado" sin coste extra involuntario.
-
 ### P1.7 Modal de permisos: timeout y markup
 - `app/tui/app.py` usa `wait_for` sobre `push_screen_wait` con `shield`: el modal queda huérfano. Interpolar argumentos sin escapar en `app/tui/app.py` y `app/tui/modals/permission.py` permite `MarkupError` y falsear el texto. Escapar markup, cerrar la pantalla al caducar y serializar los modales con un `lock`. Es un parche temporal: la solución de fondo para background/paralelo es **P0.9**.
 

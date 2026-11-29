@@ -299,6 +299,58 @@ async def test_loop_stream_critic_rejection_then_accept(fake_llm, basic_registry
 
 
 @pytest.mark.asyncio
+async def test_loop_run_critic_failure_is_not_approved(fake_llm, basic_registry):
+    """Un fallo del crítico no deja pasar la respuesta sin revisar."""
+    fake_llm._responses = [
+        LLMResponse(content="Borrador"),
+        LLMResponse(content="Corregido"),
+    ]
+    critic = MagicMock()
+    critic.run = AsyncMock(side_effect=[
+        ToolResult(success=False, content="REJECTED: No se pudo verificar",
+                   error="Error en el crítico: API caída"),
+        ToolResult(success=True, content="APPROVED"),
+    ])
+    ctx = ContextManager()
+    loop = AgentLoop(llm=fake_llm, tools=basic_registry, critic_tool=critic,
+                     agent_rules="Reglas de prueba")
+
+    result = await loop.run("Hola", context=ctx)
+
+    assert result.final_answer == "Corregido"
+    assert result.steps == 2
+    assert critic.run.await_count == 2
+    all_content = " ".join(str(msg.get("content", ""))
+                           for msg in ctx.get_messages())
+    assert "No se pudo verificar" in all_content
+
+
+@pytest.mark.asyncio
+async def test_loop_stream_critic_failure_without_reason(fake_llm, basic_registry):
+    """Un resultado fallido sin motivo rechaza con un feedback genérico."""
+    critic = MagicMock()
+    critic.run = AsyncMock(side_effect=[
+        ToolResult(success=False, content="", error="Error en el crítico: API"),
+        ToolResult(success=True, content="APPROVED"),
+    ])
+    ctx = ContextManager()
+    loop = AgentLoop(llm=fake_llm, tools=basic_registry,
+                     critic_tool=critic, max_iterations=3)
+
+    events = [event async for event in loop.stream("Hola", context=ctx)]
+
+    results = [e for e in events if e.type == "result"]
+    assert len(results) == 1
+    assert results[0].data["steps"] == 2
+    assert critic.run.await_count == 2
+    texts = [e.data.get("text", "") for e in events if e.type == "text_chunk"]
+    assert any("El crítico no pudo verificar" in text for text in texts)
+    all_content = " ".join(str(msg.get("content", ""))
+                           for msg in ctx.get_messages())
+    assert "El crítico no pudo verificar" in all_content
+
+
+@pytest.mark.asyncio
 async def test_loop_stream_critic_reflection_limit(fake_llm, basic_registry):
     """Cubre el aviso de límite de reflexiones en stream()."""
     critic = MagicMock()

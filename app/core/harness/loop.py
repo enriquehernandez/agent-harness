@@ -112,6 +112,19 @@ class AgentLoop:
         ctx.remove_hook_context()
         hook_manager.drain_context()
 
+    @staticmethod
+    def _critic_rejection(critique: ToolResult) -> str | None:
+        """Motivo de rechazo del crítico; `None` solo si aprobó explícitamente.
+
+        Un `ToolResult` fallido cuenta como no aprobado: un error del LLM del
+        crítico no debe dejar pasar la respuesta sin revisar.
+        """
+        content = (critique.content or "").strip()
+        if critique.success and not content.startswith("REJECTED"):
+            return None
+        return (content.replace("REJECTED:", "", 1).strip()
+                or "El crítico no pudo verificar la respuesta.")
+
     async def run(
         self,
         user_input: str,
@@ -144,10 +157,9 @@ class AgentLoop:
                         proposed_response=final,
                         agent_rules=self.agent_rules or "Sigue las instrucciones del sistema.",
                     )
-                    if critique.success and critique.content.startswith("REJECTED"):
+                    critique_msg = self._critic_rejection(critique)
+                    if critique_msg is not None:
                         reflection_attempts += 1
-                        critique_msg = critique.content.replace(
-                            "REJECTED:", "").strip()
                         logger.warning(
                             f"La respuesta fue rechazada por el crítico (Intento {reflection_attempts}/2).")
                         ctx.add_assistant(final)
@@ -273,10 +285,9 @@ class AgentLoop:
                             agent_rules=rules,
                         )
 
-                        if critique_result.success and critique_result.content.startswith("REJECTED"):
+                        critique_msg = self._critic_rejection(critique_result)
+                        if critique_msg is not None:
                             reflection_attempts += 1
-                            critique_msg = critique_result.content.replace(
-                                "REJECTED:", "").strip()
                             logger.warning(
                                 f"Respuesta rechazada por el crítico (Intento {reflection_attempts}/2). Reintentando...")
                             ctx.add_assistant(full_content)

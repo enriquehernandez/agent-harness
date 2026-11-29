@@ -102,7 +102,7 @@ Un hook puede entregar información extra al LLM sin tocar el system prompt ni p
 { "hookSpecificOutput": { "additionalContext": "usa python en vez de bash" } }
 ```
 
-Solo se guarda en los eventos `UserPromptSubmit`, `PreToolUse` y `PostToolUse`. `HookManager.emit()` concatena en orden (con `\n`) los aportes de todos los hooks ejecutados y los deja en `pending_context`; un `deny` no descarta el contexto recogido hasta ese momento. `drain_context()` lo entrega una sola vez y lo limpia.
+Solo se guarda en los eventos `UserPromptSubmit`, `PreToolUse` y `PostToolUse`. `HookManager.emit()` concatena en orden (con `\n`) los aportes de todos los hooks ejecutados y los deja en `pending_context`; un `deny` no descarta el contexto recogido hasta ese momento. `drain_context()` lo entrega una sola vez y lo limpia. `pending_context` vive en una `ContextVar` por instancia del manager: dos loops concurrentes (por ejemplo, agentes A2A en paralelo) ven solo el contexto que produjo su propio evento, aunque compartan el mismo `hook_manager`.
 
 `AgentLoop._inject_hook_context()` lo vierte en `ctx.append_hook_context()` justo antes de cada llamada al LLM: se crea un único mensaje `user` con el prefijo `[SISTEMA - CONTEXTO ADICIONAL DE HOOK]: ...` y las entregas posteriores se suman a ese mismo mensaje. Al terminar el turno, `_finish_hook_context()` lo retira por identidad —el mismo patrón que `_begin_pending_mode()`/`_end_pending_mode()` de la TUI— y descarta lo que no llegó a usarse. Así, el historial guardado no contiene el mensaje temporal.
 

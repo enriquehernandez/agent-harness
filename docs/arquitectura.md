@@ -24,7 +24,7 @@
 ## Flujo del Loop (AgentLoop)
 - `AgentLoop.run()` y `AgentLoop.stream()` (`app/core/harness/loop.py`) ejecutan el ciclo ReAct: compactan el contexto, consultan al LLM y ejecutan tools pasando por `PermissionGate`.
 - `stream()` emite `AgentEvent(type, data)` (`app/core/harness/events.py`): `text_chunk`, `tool_start`, `tool_end`, `result` y `error`. La TUI consume esos eventos y va redibujando el Markdown de la respuesta.
-- Si el LLM no pide tools, entra la auto-reflexión del crítico (`CriticTool`, `app/tools/critic.py`): una respuesta `REJECTED: …` se inyecta como feedback del sistema y fuerza otro intento (máx. 2), con avisos `⚠️` en el chat. `run()` aplica la misma revisión sin emitir eventos.
+- Si el LLM no pide tools, entra la auto-reflexión del crítico (`CriticTool`, `app/tools/critic.py`): solo el veredicto exacto `APPROVED` aprueba: cualquier otra respuesta, incluido un error del LLM del crítico, se normaliza a `REJECTED: …` y se inyecta como feedback del sistema para forzar otro intento (máx. 2), con avisos `⚠️` en el chat. El crítico no reintenta su propia llamada, para no añadir coste. `run()` aplica la misma revisión sin emitir eventos.
 - Langfuse registra la generación con `usage_details` y `cost_details`; los fallos de tools se normalizan en `ToolResult` y se comunican al modelo (3 fallos consecutivos → pedir ayuda al usuario).
 
 ## Agent-to-Agent (A2A)

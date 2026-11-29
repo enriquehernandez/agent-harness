@@ -61,7 +61,8 @@ stream(user_input, context=None, timeout_seconds=None) -> AsyncIterator[AgentEve
     str                   -> yield AgentEvent("text_chunk", {"text": chunk})
     {"type": "tool_call"} -> guardar; yield AgentEvent("tool_start", chunk)
     {"type": "usage"}     -> step_usage; _accumulate_usage(usage_total, ...)
-  sin tool_calls: crítico (máx. 2; al límite avisa) ->
+  sin tool_calls: crítico (solo APPROVED exacto aprueba; error o veredicto
+                 ambiguo -> REJECTED, fail-closed; máx. 2; al límite avisa) ->
                   yield AgentEvent("result", {... "cost_usd": ...})
   con tool_calls:
     success, result = await _execute_tool(tc, ctx)

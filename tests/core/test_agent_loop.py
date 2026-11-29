@@ -299,6 +299,58 @@ async def test_loop_stream_critic_rejection_then_accept(fake_llm, basic_registry
 
 
 @pytest.mark.asyncio
+async def test_loop_run_critic_failure_is_not_approved(fake_llm, basic_registry):
+    """Un fallo del crítico no deja pasar la respuesta sin revisar."""
+    fake_llm._responses = [
+        LLMResponse(content="Borrador"),
+        LLMResponse(content="Corregido"),
+    ]
+    critic = MagicMock()
+    critic.run = AsyncMock(side_effect=[
+        ToolResult(success=False, content="REJECTED: No se pudo verificar",
+                   error="Error en el crítico: API caída"),
+        ToolResult(success=True, content="APPROVED"),
+    ])
+    ctx = ContextManager()
+    loop = AgentLoop(llm=fake_llm, tools=basic_registry, critic_tool=critic,
+                     agent_rules="Reglas de prueba")
+
+    result = await loop.run("Hola", context=ctx)
+
+    assert result.final_answer == "Corregido"
+    assert result.steps == 2
+    assert critic.run.await_count == 2
+    all_content = " ".join(str(msg.get("content", ""))
+                           for msg in ctx.get_messages())
+    assert "No se pudo verificar" in all_content
+
+
+@pytest.mark.asyncio
+async def test_loop_stream_critic_failure_without_reason(fake_llm, basic_registry):
+    """Un resultado fallido sin motivo rechaza con un feedback genérico."""
+    critic = MagicMock()
+    critic.run = AsyncMock(side_effect=[
+        ToolResult(success=False, content="", error="Error en el crítico: API"),
+        ToolResult(success=True, content="APPROVED"),
+    ])
+    ctx = ContextManager()
+    loop = AgentLoop(llm=fake_llm, tools=basic_registry,
+                     critic_tool=critic, max_iterations=3)
+
+    events = [event async for event in loop.stream("Hola", context=ctx)]
+
+    results = [e for e in events if e.type == "result"]
+    assert len(results) == 1
+    assert results[0].data["steps"] == 2
+    assert critic.run.await_count == 2
+    texts = [e.data.get("text", "") for e in events if e.type == "text_chunk"]
+    assert any("El crítico no pudo verificar" in text for text in texts)
+    all_content = " ".join(str(msg.get("content", ""))
+                           for msg in ctx.get_messages())
+    assert "El crítico no pudo verificar" in all_content
+
+
+@pytest.mark.asyncio
 async def test_loop_stream_critic_reflection_limit(fake_llm, basic_registry):
     """Cubre el aviso de límite de reflexiones en stream()."""
     critic = MagicMock()
@@ -594,6 +646,13 @@ def _feedback_messages(ctx):
             if "FEEDBACK DE HOOK" in str(msg.get("content", ""))]
 
 
+def _feedback_preceded_by(ctx, content):
+    """El feedback de un hook debe llegar después de la respuesta que revisa."""
+    idx = next(i for i, msg in enumerate(ctx.messages)
+               if "FEEDBACK DE HOOK" in str(msg.get("content", "")))
+    return ctx.messages[idx - 1] == {"role": "assistant", "content": content}
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("reason,expected", [
     ("Revisa el tono", "Revisa el tono"),
@@ -625,6 +684,7 @@ async def test_loop_run_stop_block_adds_feedback_and_continues(
     feedback = _feedback_messages(ctx)
     assert len(feedback) == 1
     assert expected in feedback[0]
+    assert _feedback_preceded_by(ctx, "Primera")
 
 
 @pytest.mark.asyncio
@@ -674,6 +734,7 @@ async def test_loop_stream_stop_block_adds_feedback_and_continues(
     assert len(results) == 1
     assert results[0].data["final_answer"] == "Corregida"
     assert "Revisa la respuesta" in _feedback_messages(ctx)[0]
+    assert _feedback_preceded_by(ctx, "Primera")
 
 
 @pytest.mark.asyncio
@@ -861,6 +922,41 @@ async def test_loop_stream_tool_context_reaches_next_llm_call(
     assert events[-1].data["final_answer"] == "Listo"
     assert any("revisa el resultado" in str(msg["content"]) for msg in seen[1])
     assert _hook_context_messages(ctx) == []
+
+
+@pytest.mark.asyncio
+async def test_concurrent_loops_isolate_hook_context(
+        monkeypatch, basic_registry):
+    """Dos agentes A2A en paralelo no se roban el `additionalContext`."""
+    monkeypatch.setattr(hook_manager, "pending_context", "")
+    barrier = asyncio.Barrier(2)
+
+    async def emit_side_effect(event):
+        if event.hook_event_name == "UserPromptSubmit":
+            hook_manager.pending_context = f"contexto de {event.prompt}"
+            # Ambos hooks escriben antes de que ningún loop pueda drenar.
+            await barrier.wait()
+        return HookOutcome()
+
+    async def run_agent(name):
+        llm = FakeLLM(responses=[LLMResponse(content=f"Listo {name}")])
+        loop = AgentLoop(llm=llm, tools=basic_registry)
+        ctx = ContextManager()
+        seen = []
+        with patch("app.core.harness.loop.emit_hook",
+                   side_effect=emit_side_effect), _spy_chat(llm, seen):
+            result = await loop.run(name, context=ctx)
+        return seen, result
+
+    (seen_a, result_a), (seen_b, result_b) = await asyncio.gather(
+        run_agent("A"), run_agent("B"))
+
+    assert result_a.final_answer == "Listo A"
+    assert result_b.final_answer == "Listo B"
+    assert any("contexto de A" in str(msg["content"]) for msg in seen_a[0])
+    assert not any("contexto de B" in str(msg["content"]) for msg in seen_a[0])
+    assert any("contexto de B" in str(msg["content"]) for msg in seen_b[0])
+    assert not any("contexto de A" in str(msg["content"]) for msg in seen_b[0])
 
 
 @pytest.mark.asyncio

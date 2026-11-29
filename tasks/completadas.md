@@ -2,6 +2,15 @@
 
 > Cada tarea registrada debe cumplir `tasks/DEFINITION_OF_DONE.md`: tests/cobertura, pasos de verificación en TUI documentados en `Prueba en TUI`, seguridad, documentación y puerta de commit. Los pasos de las entradas históricas quedan escritos para poder repetirlos; ejecutarlos o confirmarlos antes de proponer cualquier commit.
 
+## P1.5 Robustecer el proveedor OpenAI-compatible
+
+- **Objetivo:** separar la ventana de contexto del límite de salida, tolerar argumentos de tool malformados, no perder deltas sin `index` (ni fallar con índices huecos) y evitar IDs de tool call duplicados.
+- **Diseño elegido:** `context_window` (128000 por defecto, con `max_tokens` como alias legacy) es solo la ventana de compactación; `max_output_tokens` (opcional) es el único valor que se envía a la API como `max_tokens`, y un `max_tokens` explícito del caller prevalece. `_parse_tool_arguments()` degrada a `{}` con aviso si el JSON no es un objeto; el streaming acumula deltas en un dict por índice y reasocia los que no traen `index` por `id` o al último call abierto; `_unique_tool_call_id()` desduplica IDs con sufijos en `chat()` y en el stream.
+- **Estado:** Completada. Cambio en `app/core/llm/providers/openai_provider.py`; documentado en `docs/herramientas.md`.
+- **Tests:** 12 tests nuevos en `tests/core/test_openai_provider.py` (TDD: los 7 iniciales fallaron antes del código), incluyendo alias legacy, JSON no objeto, matching por id y call sin nombre; `uv run tom test` → 762 passed, 100 %; `uv run tom test-integration` → 9 passed.
+- **Prueba en TUI:** con `LLM_PROVIDER=openai`, `OPENAI_API_KEY` de prueba, `DATA_DIR` temporal y `AsyncOpenAI` mockeado, arrancar la app con `app.run_test()`: el prompt «hola proveedor» entrega los chunks `Respuesta del proveedor ` y `completado` más el `usage` al loop (sin el mock correcto, el provider lanzaba `'str' object has no attribute 'choices'`). `/provider` muestra «Configuración Actual», `/model` «Modelo Actual», `/tokens` «Uso de Tokens», `/cost` «Coste» y `/trace` «Traza de la Última Llamada», todos presentes en el chat. Llamadas directas sobre el proveedor de la TUI: `chat()` con dos IDs vacíos devuelve `call_my_tool` y `call_my_tool_2`, con `arguments` `{}` para el JSON roto; un stream con un delta sin `index`/`id` seguido de `1}` devuelve un único `tool_call` con `{"a": 1}`.
+- **DoD:** ✅ tests/cobertura · ✅ TUI · ✅ seguridad (sin secretos ni llamadas reales; claves de prueba) · ✅ docs · ⛔ pendiente de aprobación explícita para commit.
+
 ## P1.4 Aislar el contexto de hooks entre loops concurrentes
 
 - **Objetivo:** que dos loops concurrentes (por ejemplo, agentes A2A en paralelo) no se roben el `additionalContext` de los hooks.

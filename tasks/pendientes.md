@@ -11,9 +11,6 @@ Sin tareas pendientes.
 
 ## P1 — Funcionales y estabilidad
 
-### P1.5 Robustecer el proveedor OpenAI-compatible
-- `max_tokens` no se envía a la API pero sí se usa como ventana de contexto (`app/core/llm/providers/openai_provider.py`); `json.loads` sin guard; deltas sin `index` descartados y posible `IndexError`; IDs de tool call colisionantes.
-
 ### P1.6 Crítico: parseo estricto y fail-closed
 - `app/tools/critic.py` acepta cualquier texto que contenga `APPROVED`, y un error del LLM cuenta como aprobación. Exigir respuesta exacta y tratar el error como "no aprobado" sin coste extra involuntario.
 

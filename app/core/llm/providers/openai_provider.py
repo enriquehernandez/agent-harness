@@ -15,6 +15,35 @@ def _supports_prompt_caching(model: str) -> bool:
     return "claude" in normalized or "anthropic" in normalized
 
 
+def _parse_tool_arguments(name: str, raw: Any) -> dict[str, Any]:
+    """Argumentos de una tool como objeto; JSON roto degrada a `{}`."""
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        logger.warning(f"Argumentos inválidos de la tool '{name}': se usan {{}}")
+        return {}
+    if not isinstance(parsed, dict):
+        logger.warning(
+            f"Argumentos de la tool '{name}' no son un objeto JSON: se usan {{}}")
+        return {}
+    return parsed
+
+
+def _unique_tool_call_id(raw_id: Any, name: str, used: set[str]) -> str:
+    """IDs distintos aunque el proveedor repita o omita los suyos."""
+    base = raw_id.strip() if isinstance(raw_id, str) and raw_id.strip() else ""
+    base = base or f"call_{name or 'tool'}"
+    candidate = base
+    suffix = 2
+    while candidate in used:
+        candidate = f"{base}_{suffix}"
+        suffix += 1
+    used.add(candidate)
+    return candidate
+
+
 class OpenAICompatibleProvider(BaseLLM):
     """Works with OpenAI, OpenRouter, Groq, etc. (same API)."""
 
@@ -23,17 +52,30 @@ class OpenAICompatibleProvider(BaseLLM):
         api_key: str,
         model: str,
         base_url: Optional[str] = None,
-        max_tokens: int = 128000,
+        context_window: int = 128000,
+        max_output_tokens: Optional[int] = None,
         **client_kwargs: Any,
     ):
+        # `max_tokens` era antes la ventana de contexto, no el límite de
+        # salida de la API. Se acepta como alias por compatibilidad.
+        if "max_tokens" in client_kwargs:
+            context_window = client_kwargs.pop("max_tokens")
         self.model = model
-        self._max_tokens = max_tokens
+        self._context_window = context_window
+        self._max_output_tokens = max_output_tokens
         self.client = AsyncOpenAI(
             api_key=api_key,
             base_url=base_url,
             **client_kwargs,
         )
         self.model_name = model
+
+    def _request_kwargs(self, kwargs: dict[str, Any]) -> dict[str, Any]:
+        """Añade el límite de salida solo si se configuró explícitamente."""
+        request = dict(kwargs)
+        if self._max_output_tokens is not None:
+            request.setdefault("max_tokens", self._max_output_tokens)
+        return request
 
     async def chat(
         self,
@@ -81,7 +123,7 @@ class OpenAICompatibleProvider(BaseLLM):
                 model=self.model,
                 messages=messages,
                 tools=tools,
-                **kwargs,
+                **self._request_kwargs(kwargs),
             )
         except Exception as e:
             error_str = str(e)
@@ -96,13 +138,15 @@ class OpenAICompatibleProvider(BaseLLM):
         msg = choice.message
 
         tool_calls = []
-        if msg.tool_calls:
-            for tc in msg.tool_calls:
-                tool_calls.append({
-                    "id": tc.id,
-                    "name": tc.function.name,
-                    "arguments": json.loads(tc.function.arguments),
-                })
+        used_ids: set[str] = set()
+        for tc in msg.tool_calls or []:
+            name = tc.function.name or ""
+            tool_calls.append({
+                "id": _unique_tool_call_id(tc.id, name, used_ids),
+                "name": name,
+                "arguments": _parse_tool_arguments(
+                    name, tc.function.arguments),
+            })
 
         usage = {}
         if response.usage:
@@ -149,12 +193,50 @@ class OpenAICompatibleProvider(BaseLLM):
             tools=tools,
             stream=True,
             stream_options={"include_usage": True},
-            **kwargs,
+            **self._request_kwargs(kwargs),
         )
 
-        # 🔥 Acumulamos los tool_calls mientras llegan por partes
-        current_tool_calls = []
+        # 🔥 Acumulamos los tool_calls mientras llegan por partes. Un dict
+        # por índice admite proveedores que omiten `index` o que lo dejan
+        # con huecos; una lista daba por hecho que llegaban en orden.
+        current_tool_calls: dict[int, dict[str, str]] = {}
+        used_ids: set[str] = set()
+        last_index: int | None = None
         final_usage = {}
+
+        def slot_for(tc: Any) -> int:
+            """Resuelve el call al que pertenece un delta, con o sin índice."""
+            nonlocal last_index
+            index = tc.index if isinstance(tc.index, int) else None
+            function = getattr(tc, "function", None)
+            raw_id = getattr(tc, "id", None)
+            raw_id = raw_id if isinstance(raw_id, str) and raw_id else None
+            name = getattr(function, "name", None)
+            name = name if isinstance(name, str) and name else None
+
+            if index is None and raw_id:
+                for existing, entry in current_tool_calls.items():
+                    if entry["id"] == raw_id:
+                        index = existing
+                        break
+            # Sin id ni nombre, el fragmento continúa el último call abierto.
+            if index is None and not name and last_index is not None:
+                index = last_index
+            if index is None:
+                index = max(current_tool_calls, default=-1) + 1
+
+            entry = current_tool_calls.setdefault(
+                index, {"id": raw_id or "", "name": name or "",
+                        "arguments": ""})
+            if raw_id:
+                entry["id"] = raw_id
+            if name:
+                entry["name"] = name
+            arguments = getattr(function, "arguments", None)
+            if arguments:
+                entry["arguments"] += arguments
+            last_index = index
+            return index
 
         async for chunk in stream:
             if hasattr(chunk, "usage") and chunk.usage:
@@ -175,31 +257,19 @@ class OpenAICompatibleProvider(BaseLLM):
             # 2. Acumulamos tool_calls
             if delta.tool_calls:
                 for tc in delta.tool_calls:
-                    # Si es un tool_call nuevo, lo añadimos
-                    if tc.index is not None:
-                        if len(current_tool_calls) <= tc.index:
-                            current_tool_calls.append({
-                                "id": tc.id or "",
-                                "name": tc.function.name or "",
-                                "arguments": ""
-                            })
-                        # Si es una parte del mismo tool_call, actualizamos
-                        if tc.id:
-                            current_tool_calls[tc.index]["id"] = tc.id
-                        if tc.function.name:
-                            current_tool_calls[tc.index]["name"] = tc.function.name
-                        if tc.function.arguments:
-                            current_tool_calls[tc.index]["arguments"] += tc.function.arguments
+                    slot_for(tc)
 
         # 🔥 Al terminar el stream, emitimos los tool_calls completos
-        for tc in current_tool_calls:
-            if tc["name"]:
-                yield {
-                    "type": "tool_call",
-                    "id": tc["id"] or f"call_{tc['name']}",
-                    "name": tc["name"],
-                    "arguments": json.loads(tc["arguments"] or "{}"),
-                }
+        for index in sorted(current_tool_calls):
+            tc = current_tool_calls[index]
+            if not tc["name"]:
+                continue
+            yield {
+                "type": "tool_call",
+                "id": _unique_tool_call_id(tc["id"], tc["name"], used_ids),
+                "name": tc["name"],
+                "arguments": _parse_tool_arguments(tc["name"], tc["arguments"]),
+            }
 
         # 🔥 Emitimos el usage final (para el AgentLoop)
         if final_usage:
@@ -222,4 +292,4 @@ class OpenAICompatibleProvider(BaseLLM):
 
     @property
     def max_context_window(self) -> int:
-        return self._max_tokens
+        return self._context_window

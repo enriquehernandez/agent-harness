@@ -159,6 +159,51 @@ async def test_permission_bar_keys_reply_once_and_always_without_typing(tmp_path
 
 
 @pytest.mark.asyncio
+async def test_permission_bar_once_approves_all_pending_with_same_signature(
+        tmp_path, monkeypatch):
+    """`y` resuelve las pendientes iguales y no vuelve a preguntar en el turno."""
+    from app.core.harness.permissions import Decision
+
+    monkeypatch.chdir(tmp_path)
+    app = AgentHarnessApp()
+    patches = _app_context()
+    with patches[0], patches[1]:
+        async with app.run_test() as pilot:
+            await app.initialize_agent()
+            decisions = {}
+            sessions = ("a2a:analyst", "a2a:reviewer", "a2a:writer")
+
+            async def ask(session):
+                gate = app.gate.child(session_id=session)
+                decisions[session] = await gate.check(
+                    "bash", {"command": "ls"})
+
+            workers = [app.run_worker(ask(session)) for session in sessions]
+            await pilot.pause()
+            bar = app.query_one("#permission-bar", PermissionBar)
+            assert len(bar.requests) == 3
+
+            await pilot.press("ctrl+p")
+            await pilot.pause()
+            await pilot.press("y")
+            await pilot.pause()
+            for worker in workers:
+                await worker.wait()
+
+            assert bar.display is False
+            assert bar.requests == []
+            assert app.permission_broker.turn_allowed == {"bash:ls"}
+            assert await app.gate.check("bash", {"command": "ls"}) == Decision.ALLOW
+            assert app.permission_broker.list_pending() == []
+
+    assert decisions == {
+        "a2a:analyst": Decision.ALLOW,
+        "a2a:reviewer": Decision.ALLOW,
+        "a2a:writer": Decision.ALLOW,
+    }
+
+
+@pytest.mark.asyncio
 async def test_permission_bar_reject_closes_only_the_selected_session(tmp_path, monkeypatch):
     """`n` cierra las peticiones de esa sesión y deja vivas las demás."""
     from app.core.harness.permissions import Decision

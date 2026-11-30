@@ -669,6 +669,35 @@ async def test_app_on_input_submitted_with_images():
 
 
 @pytest.mark.asyncio
+async def test_on_input_submitted_with_images_bounds_once_approvals_to_the_turn():
+    """La rama multimodal también abre y cierra el turno de permisos."""
+    from app.core.harness.context import ContextManager
+    from app.core.harness.permissions import PermissionBroker
+
+    app = AgentHarnessApp()
+    with patch.object(app, "initialize_agent", new_callable=AsyncMock):
+        async with app.run_test() as pilot:
+            app.ctx = ContextManager(system_prompt="System")
+            app.permission_broker = PermissionBroker()
+            app.permission_broker.turn_allowed.add("bash:ls")
+            app.attached_images = ["data:image/png;base64,fake_base64"]
+            event = MagicMock(value="¿Qué ves?")
+            event.input = MagicMock()
+            app.agent_loop = MagicMock()
+
+            async def during_turn(stream_generator):
+                # El arranque del prompt olvidó el turno anterior.
+                assert app.permission_broker.turn_allowed == set()
+                app.permission_broker.turn_allowed.add("bash:pwd")
+
+            with patch.object(app, "stream_to_chat", new_callable=AsyncMock,
+                              side_effect=during_turn):
+                await app.on_input_submitted(event)
+
+            assert app.permission_broker.turn_allowed == set()
+
+
+@pytest.mark.asyncio
 async def test_file_aware_input_paste():
     """Cubre las líneas 34-50: _on_paste del FileAwareInput."""
     app = AgentHarnessApp()
@@ -2177,6 +2206,32 @@ async def test_app_request_permission_timeout_closes_modal(monkeypatch):
             assert holder["result"] == "n"
             assert not any(isinstance(screen, PermissionModal)
                            for screen in app.screen_stack)
+
+
+@pytest.mark.asyncio
+async def test_stream_user_message_bounds_once_approvals_to_the_turn():
+    """`once` vive durante el prompt y no sobrevive a su final."""
+    from app.core.harness.permissions import PermissionBroker
+
+    app = AgentHarnessApp()
+    with patch.object(app, "initialize_agent", new_callable=AsyncMock):
+        async with app.run_test() as pilot:
+            app.permission_broker = PermissionBroker()
+            app.permission_broker.turn_allowed.add("bash:ls")
+            app.agent_loop = MagicMock()
+            loading = app.query_one("#loading-indicator")
+
+            async def during_turn(stream_generator):
+                # El arranque del prompt olvidó el turno anterior.
+                assert app.permission_broker.turn_allowed == set()
+                app.permission_broker.turn_allowed.add("bash:pwd")
+
+            with patch.object(app, "stream_to_chat", new_callable=AsyncMock,
+                              side_effect=during_turn) as stream:
+                await app._stream_user_message("dime qué hay en app/", loading)
+
+            stream.assert_awaited_once()
+            assert app.permission_broker.turn_allowed == set()
 
 
 @pytest.mark.asyncio

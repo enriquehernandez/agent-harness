@@ -66,7 +66,7 @@ def test_normalize_reply_rejects_unknown_value():
 
 
 @pytest.mark.asyncio
-async def test_once_approves_only_the_current_request(tmp_path):
+async def test_once_approves_the_current_request_and_the_rest_of_the_turn(tmp_path):
     broker = _queued_broker()
     gate = PermissionGate(broker=broker, persist_file=tmp_path / "permissions.json")
 
@@ -82,14 +82,91 @@ async def test_once_approves_only_the_current_request(tmp_path):
     assert broker.reply(request.request_id, "y") is True
     assert await asyncio.wait_for(first, 1) == Decision.ALLOW
     assert gate.session_allowed == set()
+    assert broker.turn_allowed == {"bash:ls"}
     assert broker.list_pending() == []
 
+    # Misma firma dentro del turno: se autoriza sin volver a encolar.
+    assert await gate.check("bash", {"command": "ls"}) == Decision.ALLOW
+    assert broker.list_pending() == []
+    assert gate.session_allowed == set()
+
+    # Un prompt nuevo olvida las aprobaciones `once`.
+    broker.begin_turn()
     second = await _start_check(gate)
     second_request = broker.list_pending()[0]
     assert second_request.request_id != request.request_id
     assert broker.reply(second_request.request_id, "once") is True
     assert await asyncio.wait_for(second, 1) == Decision.ALLOW
     assert gate.session_allowed == set()
+
+    # Al terminar el turno tampoco sobrevive la aprobación.
+    broker.end_turn()
+    third = await _start_check(gate)
+    assert len(broker.list_pending()) == 1
+    assert broker.reply(broker.list_pending()[0].request_id, "n") is True
+    assert await asyncio.wait_for(third, 1) == Decision.DENY
+
+
+def test_end_turn_ignores_a_stale_turn():
+    """El `finally` de un prompt cancelado no borra el turno que lo sustituye."""
+    broker = PermissionBroker()
+    stale = broker.begin_turn()
+    current = broker.begin_turn()
+    broker.turn_allowed.add("bash:ls")
+
+    broker.end_turn(stale)
+
+    assert broker.turn_allowed == {"bash:ls"}
+    broker.end_turn(current)
+    assert broker.turn_allowed == set()
+
+
+@pytest.mark.asyncio
+async def test_once_cascades_to_pending_requests_with_the_same_signature():
+    broker = _queued_broker()
+    parent = PermissionGate(broker=broker, session_id="main")
+    child = parent.child(session_id="a2a:analyst")
+
+    first = await _start_check(parent, "ls")
+    second = await _start_check(child, "ls")
+    third = await _start_check(child, "pwd")
+    requests = broker.list_pending()
+    assert len(requests) == 3
+
+    target = next(request for request in requests
+                  if request.signature == "bash:ls")
+    assert broker.reply(target.request_id, "y") is True
+
+    assert await asyncio.wait_for(first, 1) == Decision.ALLOW
+    assert await asyncio.wait_for(second, 1) == Decision.ALLOW
+    assert [request.signature for request in broker.list_pending()] == [
+        "bash:pwd"]
+
+    other = broker.list_pending()[0]
+    assert broker.reply(other.request_id, "n") is True
+    assert await asyncio.wait_for(third, 1) == Decision.DENY
+
+
+@pytest.mark.asyncio
+async def test_rejected_session_wins_over_turn_approval():
+    broker = _queued_broker()
+    gate = PermissionGate(broker=broker)
+
+    approved = await _start_check(gate, "ls")
+    rejected = await _start_check(gate, "pwd")
+    requests = broker.list_pending()
+    ls = next(request for request in requests if request.signature == "bash:ls")
+    pwd = next(request for request in requests
+               if request.signature == "bash:pwd")
+
+    assert broker.reply(ls.request_id, "y") is True
+    assert await asyncio.wait_for(approved, 1) == Decision.ALLOW
+    assert broker.reply(pwd.request_id, "n") is True
+    assert await asyncio.wait_for(rejected, 1) == Decision.DENY
+
+    assert broker.turn_allowed == {"bash:ls"}
+    assert await gate.check("bash", {"command": "ls"}) == Decision.DENY
+    assert broker.list_pending() == []
 
 
 @pytest.mark.asyncio

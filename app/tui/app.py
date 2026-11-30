@@ -583,6 +583,10 @@ class AgentHarnessApp(App):
         await self._stream_user_message(user_input, loading)
 
     async def _stream_user_message(self, user_input: str, loading: LoadingIndicator) -> None:
+        # Cada prompt abre un turno nuevo: `once` no se hereda del anterior.
+        permission_turn = None
+        if self.permission_broker is not None:
+            permission_turn = self.permission_broker.begin_turn()
         # Mostramos primero el mensaje y el indicador: los hooks pueden llamar
         # a un LLM y no deben retrasar la respuesta visual de la TUI.
         self.update_dashboard("Pensando...")
@@ -612,6 +616,9 @@ class AgentHarnessApp(App):
             await self.write_to_chat(f"❌ **Error inesperado:** {e}", type="system")
             logger.error(f"Error en process_input: {e}", exc_info=True)
         finally:
+            # Al cerrar el turno, las aprobaciones `once` dejan de valer.
+            if self.permission_broker is not None:
+                self.permission_broker.end_turn(permission_turn)
             loading.display = False
             self.query_one("#input-box", FileAwareInput).focus()
             self._end_pending_mode(temp_msg)
@@ -728,6 +735,10 @@ class AgentHarnessApp(App):
         user_text = await self._expand_skills(user_text)
 
         if self.attached_images:
+            # Un prompt con imagen también abre un turno de permisos propio.
+            permission_turn = None
+            if self.permission_broker is not None:
+                permission_turn = self.permission_broker.begin_turn()
             display_text = user_text if user_text else "[Imagen adjunta]"
             await self.write_to_chat(display_text, type="user")
             self.update_dashboard("Pensando...")
@@ -754,6 +765,8 @@ class AgentHarnessApp(App):
             except Exception as e:
                 await self.write_to_chat(f"❌ **Error:** {e}", type="system")
             finally:
+                if self.permission_broker is not None:
+                    self.permission_broker.end_turn(permission_turn)
                 loading.display = False
                 self.query_one("#input-box", FileAwareInput).focus()
                 self._end_pending_mode(temp_msg)

@@ -2116,3 +2116,100 @@ async def test_tui_permission_command_error_is_visible():
             texts = _chat_texts(app)
 
     assert any("Error en comando: Fallo de permiso" in text for text in texts)
+
+
+@pytest.mark.asyncio
+async def test_app_request_permission_escapes_markup_in_chat():
+    """La firma con etiquetas se muestra literal, no como markup de Textual."""
+    signature = "bash:[bold]hack[/]"
+    app = AgentHarnessApp()
+    with patch.object(app, "initialize_agent", new_callable=AsyncMock):
+        async with app.run_test() as pilot:
+            with patch.object(app, "push_screen_wait", new_callable=AsyncMock,
+                              return_value="y"):
+                await app.request_permission("bash", signature, {"command": "ls"})
+            texts = [str(child.render()) for child in
+                     app.query_one("#chat-scroll").children
+                     if hasattr(child, "render")]
+
+    assert any(signature in text for text in texts)
+
+
+@pytest.mark.asyncio
+async def test_app_permission_request_message_escapes_markup():
+    """El aviso de petición pendiente tampoco interpreta la firma."""
+    app = AgentHarnessApp()
+    request = MagicMock()
+    request.request_id = "r1"
+    request.session_id = "main"
+    request.tool_name = "[bold]bash[/]"
+    request.signature = "bash:[red]rm[/]"
+    with patch.object(app, "initialize_agent", new_callable=AsyncMock):
+        async with app.run_test() as pilot:
+            await app._on_permission_request(request)
+            texts = [str(child.render()) for child in
+                     app.query_one("#chat-scroll").children
+                     if hasattr(child, "render")]
+
+    assert any("bash:[red]rm[/]" in text for text in texts)
+
+
+@pytest.mark.asyncio
+async def test_app_request_permission_timeout_closes_modal(monkeypatch):
+    """Al caducar se deniega y el modal no queda huérfano en la pila."""
+    from app.core.config import settings
+    from app.tui.modals.permission import PermissionModal
+
+    app = AgentHarnessApp()
+    monkeypatch.setattr(settings, "LLM_STREAM_TIMEOUT", 0.05)
+    with patch.object(app, "initialize_agent", new_callable=AsyncMock):
+        async with app.run_test() as pilot:
+            holder = {}
+
+            async def ask():
+                holder["result"] = await app.request_permission(
+                    "bash", "bash:ls", {"command": "ls"})
+
+            worker = app.run_worker(ask())
+            await pilot.pause()
+            await worker.wait()
+            await pilot.pause()
+            assert holder["result"] == "n"
+            assert not any(isinstance(screen, PermissionModal)
+                           for screen in app.screen_stack)
+
+
+@pytest.mark.asyncio
+async def test_app_request_permission_serializes_modals():
+    """Dos peticiones simultáneas no solapan su modal: una entra, otra espera."""
+    from app.tui.modals.permission import PermissionModal
+
+    app = AgentHarnessApp()
+    results = []
+
+    async def ask(tag):
+        results.append(await app.request_permission(
+            "bash", f"bash:{tag}", {"command": tag}))
+
+    with patch.object(app, "initialize_agent", new_callable=AsyncMock):
+        async with app.run_test() as pilot:
+            first = app.run_worker(ask("uno"))
+            second = app.run_worker(ask("dos"))
+            await pilot.pause()
+            shown = [s for s in app.screen_stack if isinstance(s, PermissionModal)]
+            assert len(shown) == 1
+
+            await pilot.press("y")
+            await pilot.pause()
+            await first.wait()
+            await pilot.pause()
+            shown_again = [s for s in app.screen_stack
+                           if isinstance(s, PermissionModal)]
+            assert len(shown_again) == 1
+            assert shown_again[0] is not shown[0]
+
+            await pilot.press("n")
+            await pilot.pause()
+            await second.wait()
+
+    assert results == ["y", "n"]

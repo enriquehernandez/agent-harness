@@ -2,6 +2,15 @@
 
 > Cada tarea registrada debe cumplir `tasks/DEFINITION_OF_DONE.md`: tests/cobertura, pasos de verificación en TUI documentados en `Prueba en TUI`, seguridad, documentación y puerta de commit. Los pasos de las entradas históricas quedan escritos para poder repetirlos; ejecutarlos o confirmarlos antes de proponer cualquier commit.
 
+## P1.7 Modal de permisos: timeout y markup
+
+- **Objetivo:** que el modal directo heredado no interprete markup de los datos del tool, que un timeout no deje una pantalla huérfana y que dos peticiones simultáneas no abran dos modales a la vez.
+- **Diseño elegido:** `PermissionModal.compose()` escapa con `textual.markup.escape()` el nombre de la tool, los argumentos y el diff; `AgentHarnessApp` escapa también las firmas de los mensajes del chat y del aviso de petición pendiente. `request_permission()` conserva la instancia del modal, usa `asyncio.wait_for` y, al caducar, la retira con `dismiss("n")` antes de denegar. Un `asyncio.Lock` por app serializa la espera y el cierre, sin tocar la cola del broker ni el diseño de la TUI. Es el parche temporal; la solución de fondo para background/paralelo sigue pendiente.
+- **Estado:** Completada. Cambios en `app/tui/app.py` y `app/tui/modals/permission.py`; documentado en `docs/herramientas.md` y `PRODUCT_BLUEPRINT/02_COMPONENTS/02_permission_gate.md`.
+- **Tests:** 5 tests nuevos en `tests/tui/test_app.py` y `tests/tui/test_permission_modal.py` (TDD: los 5 fallaron antes del código: markup interpretado, firma interpretada, aviso interpretado, modal huérfano y dos modales solapados). `uv run tom test` → 784 passed, 100 %; `uv run tom test-integration` → 9 passed.
+- **Prueba en TUI:** con `LLM_PROVIDER=fake`, `DATA_DIR` temporal y `AgentHarnessApp().run_test()`: `/tools` listó `bash` y el resto de tools locales; el modal para `edit_file` mostró literales `[red]old[/]` y `[blue]new[/]` en el diff sin incluir el contenido completo; `a` concedió y el chat mostró `edit_file:[bold]f.py[/]` literal. Un gate con firma `bash:[bold]ls[/]` guardó exactamente esa firma en `permissions.json` y un gate nuevo la auto-aprobó. Con `LLM_STREAM_TIMEOUT=0.05` la petición devolvió `n` y la pila quedó sin `PermissionModal`. Dos peticiones simultáneas mantuvieron exactamente un modal en cada momento y devolvieron `['y', 'n']`. Todo en directorio temporal, sin secretos ni llamadas de red.
+- **DoD:** ✅ tests/cobertura · ✅ TUI · ✅ seguridad (markup y firmas literales, sin secretos) · ✅ docs · ⛔ pendiente de aprobación explícita para commit.
+
 ## Fix Codecov: `SQLiteStore` crea el directorio padre
 
 - **Objetivo:** eliminar los 13 fallos reportados por Codecov (`sqlite3.OperationalError: unable to open database file`) en tests TUI que hacen `monkeypatch.chdir(tmp_path)`. No eran aleatorios: dependían de que `.env` local use `MEMORY_BACKEND=vector` (no versionado) mientras CI usa el default `sqlite`.

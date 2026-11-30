@@ -11,9 +11,6 @@ Sin tareas pendientes.
 
 ## P1 — Funcionales y estabilidad
 
-### P1.7 Modal de permisos: timeout y markup
-- `app/tui/app.py` usa `wait_for` sobre `push_screen_wait` con `shield`: el modal queda huérfano. Interpolar argumentos sin escapar en `app/tui/app.py` y `app/tui/modals/permission.py` permite `MarkupError` y falsear el texto. Escapar markup, cerrar la pantalla al caducar y serializar los modales con un `lock`. Es un parche temporal: la solución de fondo para background/paralelo es **P0.9**.
-
 ### P1.8 Consistencia de comandos TUI
 - `/provider` no actualiza pricing ni LLMs del crítico/A2A (`app/tui/commands.py`, `app/tui/app.py`); `/compact` no restaura la estrategia con `try/finally`; `/session load` no limpia el chat y `/session delete` resucita la sesión; F1 y `/debug` desincronizados.
 

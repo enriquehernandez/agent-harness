@@ -3,6 +3,7 @@ from textual.screen import ModalScreen
 from textual.containers import Vertical, Horizontal
 from textual.widgets import Static, Button
 from textual.app import ComposeResult
+from textual.markup import escape
 
 
 class PermissionModal(ModalScreen[str]):
@@ -46,14 +47,15 @@ class PermissionModal(ModalScreen[str]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
-            msg = f"🛠️ [bold yellow]El agente quiere usar:[/] [bold]{self.tool_name}[/]\n\n"
+            msg = (f"🛠️ [bold yellow]El agente quiere usar:[/] "
+                   f"[bold]{escape(self.tool_name)}[/]\n\n")
             if self.args_str.strip():
-                msg += f"[dim]Argumentos:[/]\n{self.args_str}"
+                msg += f"[dim]Argumentos:[/]\n{escape(self.args_str)}"
             else:
                 msg += "[dim]Esta herramienta no requiere argumentos.[/]"
 
             if self.diff_text:
-                msg += f"\n\n[dim]Propuesta de cambios:[/]\n{self.diff_text}"
+                msg += f"\n\n[dim]Propuesta de cambios:[/]\n{escape(self.diff_text)}"
 
             yield Static(msg, id="message", markup=True)
 

@@ -14,6 +14,7 @@ from textual_image.widget import Image as TerminalImage
 from textual import work
 from textual.screen import ModalScreen
 from textual.suggester import SuggestFromList, Suggester
+from textual.markup import escape
 from rich.syntax import Syntax
 
 from app.core.llm import close_llm, get_llm
@@ -92,6 +93,7 @@ class AgentHarnessApp(App):
         self.attached_images = []
         self.debug_mode = False
         self._debug_refresh_lock = asyncio.Lock()
+        self._permission_modal_lock = asyncio.Lock()
         self.verbose_mode = False
         self.pending_mode = None
         self.pending_question = None
@@ -380,21 +382,27 @@ class AgentHarnessApp(App):
                 diff_text = "\n".join(
                     lines[:50]) + f"\n\n... [TRUNCADO: {len(lines) - 50} líneas más] ..."
 
-        try:
-            result = await asyncio.wait_for(
-                self.push_screen_wait(PermissionModal(
-                    tool_name, args_str, diff_text)),
-                timeout=settings.LLM_STREAM_TIMEOUT
-            )
-        except asyncio.TimeoutError:
-            result = "n"
+        # Serializamos los modales: dos peticiones a la vez no deben solaparse.
+        async with self._permission_modal_lock:
+            modal = PermissionModal(tool_name, args_str, diff_text)
+            try:
+                result = await asyncio.wait_for(
+                    self.push_screen_wait(modal),
+                    timeout=settings.LLM_STREAM_TIMEOUT
+                )
+            except asyncio.TimeoutError:
+                result = "n"
+                # `wait_for` cancela la espera, pero no retira la pantalla.
+                if modal in self.screen_stack:
+                    await modal.dismiss("n")
 
+        safe_signature = escape(signature)
         if result == "y":
-            await self.write_to_chat(f"✅ Permiso **concedido** para ejecutar: `{signature}`", type="system")
+            await self.write_to_chat(f"✅ Permiso **concedido** para ejecutar: `{safe_signature}`", type="system")
         elif result == "a":
-            await self.write_to_chat(f"✅ Permiso **concedido permanentemente** para ejecutar: `{signature}`", type="system")
+            await self.write_to_chat(f"✅ Permiso **concedido permanentemente** para ejecutar: `{safe_signature}`", type="system")
         else:
-            await self.write_to_chat(f"❌ Permiso **denegado** para ejecutar: `{signature}`", type="system")
+            await self.write_to_chat(f"❌ Permiso **denegado** para ejecutar: `{safe_signature}`", type="system")
 
         self.query_one("#input-box", FileAwareInput).focus()
         return result
@@ -402,10 +410,11 @@ class AgentHarnessApp(App):
     async def _on_permission_request(self, request) -> None:
         """Avisa sin modal: la petición queda lista para responder por su ID."""
         await self.write_to_chat(
-            f"🔐 **Permiso pendiente** `{request.request_id}` · "
-            f"sesión `{request.session_id}` · `{request.tool_name}` → "
-            f"`{request.signature}`. `Ctrl+P` → ↑/↓ y `y`/`a`/`n`, "
-            f"o `/permissions reply {request.request_id} once|always|reject`.",
+            f"🔐 **Permiso pendiente** `{escape(request.request_id)}` · "
+            f"sesión `{escape(request.session_id)}` · "
+            f"`{escape(request.tool_name)}` → `{escape(request.signature)}`. "
+            f"`Ctrl+P` → ↑/↓ y `y`/`a`/`n`, "
+            f"o `/permissions reply {escape(request.request_id)} once|always|reject`.",
             type="system",
         )
         await self._refresh_permission_bar()

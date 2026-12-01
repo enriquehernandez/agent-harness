@@ -50,8 +50,8 @@ dev = [
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
-# La suite completa incluye los tests de integración; la cobertura se mide sin exclusiones artificiales.
-addopts = "--cov=app --cov-report=term-missing --cov-report=html --cov-report=xml --junitxml=junit.xml -o junit_family=legacy"
+# Por defecto se excluye tests/integration; corre en un job separado de CI.
+addopts = "--ignore=tests/integration --cov=app --cov-report=term-missing --cov-report=html --cov-report=xml --junitxml=junit.xml -o junit_family=legacy"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 

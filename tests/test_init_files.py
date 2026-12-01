@@ -62,11 +62,16 @@ def test_tom_test_enforces_full_coverage():
 
 
 def test_test_config_does_not_hide_failures():
-    """La configuración no debe ocultar integración, warnings ni ramas reales."""
+    """La config no oculta warnings/ramas; integración corre en job separado."""
     config = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
     pytest_config = config["tool"]["pytest"]["ini_options"]
+    tom = config["tool"]["tomlscript"]
+    ci = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
 
-    assert "--ignore=tests/integration" not in pytest_config["addopts"]
+    assert "--ignore=tests/integration" in pytest_config["addopts"]
+    assert "test-integration" in tom
+    assert "integration:" in ci
+    assert "uv run tom test-integration" in ci
     assert pytest_config.get("filterwarnings", []) == []
     assert set(config["tool"]["coverage"]["report"]["exclude_lines"]) == {
         "pragma: no cover",

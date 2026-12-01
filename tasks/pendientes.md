@@ -18,9 +18,6 @@ Sin tareas pendientes.
 ### P2.1 Sanear la suite de tests (seguimiento)
 - Quedan smoke tests sin assert explícito donde el contrato es “no lanza excepción”; revisar caso a caso si merece una aserción observable. Las definiciones duplicadas y las referencias a números de línea en los archivos señalados ya se limpiaron.
 
-### P2.2 Integración en CI
-- `addopts` ignora `tests/integration` y CI usa keys falsas: la suite es verde pero ciega. Ejecutar integración en un job separado con mocks/servidores locales (`server/test_hook_types.py`, `scripts/local_mcp_server.py`).
-
 ### P2.3 Arreglar Docker y Compose
 - `Dockerfile` usa `curl | bash` sin pin y un PATH de `uv` incorrecto, corre como root; `.dockerignore` excluye `mcp_config.json`; `docker-compose.yml` monta el repo sin usuario no-root.
 

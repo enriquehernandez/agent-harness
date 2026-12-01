@@ -2,6 +2,15 @@
 
 > Cada tarea registrada debe cumplir `tasks/DEFINITION_OF_DONE.md`: tests/cobertura, pasos de verificación en TUI documentados en `Prueba en TUI`, seguridad, documentación y puerta de commit. Los pasos de las entradas históricas quedan escritos para poder repetirlos; ejecutarlos o confirmarlos antes de proponer cualquier commit.
 
+## P2.2 Integración en CI
+
+- **Objetivo:** separar tests de integración del flujo unitario por defecto y ejecutarlos en un job propio de CI.
+- **Diseño elegido:** `pyproject.toml` añade `--ignore=tests/integration` a `addopts`; `tom test` cubre unitarios con 100% y `tom test-integration` ejecuta `tests/integration/*`. CI se divide en jobs `unit` e `integration`, ambos con dependencias locales/mocks; se actualizó el test de configuración para reflejar la nueva política.
+- **Estado:** Completada.
+- **Tests:** `uv run tom test` → 796 passed, 100 %. `uv run tom test-integration` → 9 passed.
+- **Prueba en TUI:** no aplica (cambio de CI/config de tests).
+- **DoD:** ✅ tests/cobertura · ✅ verificación local · ✅ seguridad (sin secretos reales) · ✅ docs/tareas · ⛔ pendiente de aprobación explícita para commit.
+
 ## P2.1 Sanear la suite de tests (duplicados y referencias de línea)
 
 - **Objetivo:** eliminar definiciones duplicadas y referencias frágiles a números de línea en la suite; revisar tests sin assert útil.

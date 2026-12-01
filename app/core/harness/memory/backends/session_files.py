@@ -50,6 +50,8 @@ class SessionFilesStore(MemoryStore):
         self._update_summary()
 
     async def recall(self, query: str, limit: int = 5) -> list[MemoryEntry]:
+        if limit <= 0:
+            return []
         results: list[MemoryEntry] = []
         for file_path in sorted(self.base_dir.glob("*.md")):
             if file_path.name == "summary.md":

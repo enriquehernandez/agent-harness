@@ -753,6 +753,30 @@ async def test_app_stream_to_chat_with_result():
 
 
 @pytest.mark.asyncio
+async def test_app_stream_to_chat_records_cost_breakdown():
+    """La TUI conserva el desglose real que llega en el evento `result`."""
+    from app.core.harness.events import AgentEvent
+    app = AgentHarnessApp()
+    with patch.object(app, "initialize_agent", new_callable=AsyncMock):
+        async with app.run_test():
+            async def mock_stream():
+                yield AgentEvent(type="result", data={
+                    "final_answer": "Texto",
+                    "usage_total": {"total_tokens": 1500},
+                    "cost_usd": 0.0075,
+                    "cost_breakdown": {
+                        "input_cost": 0.0025, "output_cost": 0.005},
+                })
+
+            await app.stream_to_chat(mock_stream())
+
+    assert app.last_cost == 0.0075
+    assert app.total_cost == 0.0075
+    assert app.last_cost_breakdown == {
+        "input_cost": 0.0025, "output_cost": 0.005}
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("message,expected", [
     ("No se pueden borrar archivos", "No se pueden borrar archivos"),
     ("", "Acción bloqueada por un hook."),

@@ -259,9 +259,12 @@ class AgentLoop:
                                 "text": "\n\n⚠️ Se alcanzó el límite de reflexiones. Aceptando respuesta actual.\n\n"})
                             if await self._emit_stop_with_feedback(ctx, full_content):
                                 continue
-                            cost = await self._calculate_total_cost(usage_total)
+                            breakdown = await self._calculate_cost(usage_total)
+                            cost = (breakdown["input_cost"]
+                                    + breakdown["output_cost"])
                             self._langfuse_update(
-                                generation, full_content, step, tools_used, usage_total, cost)
+                                generation, full_content, step, tools_used,
+                                usage_total, breakdown)
                             ctx.add_assistant(full_content)
                             yield AgentEvent(type="result", data={
                                 "final_answer": full_content,
@@ -269,6 +272,7 @@ class AgentLoop:
                                 "tools_used": tools_used,
                                 "usage_total": usage_total,
                                 "cost_usd": cost,
+                                "cost_breakdown": breakdown,
                             })
                             return
 
@@ -297,9 +301,11 @@ class AgentLoop:
 
                     if await self._emit_stop_with_feedback(ctx, full_content):
                         continue
-                    cost = await self._calculate_total_cost(usage_total)
+                    breakdown = await self._calculate_cost(usage_total)
+                    cost = breakdown["input_cost"] + breakdown["output_cost"]
                     self._langfuse_update(
-                        generation, full_content, step, tools_used, usage_total, cost)
+                        generation, full_content, step, tools_used,
+                        usage_total, breakdown)
                     ctx.add_assistant(full_content)
                     yield AgentEvent(type="result", data={
                         "final_answer": full_content,
@@ -307,6 +313,7 @@ class AgentLoop:
                         "tools_used": tools_used,
                         "usage_total": usage_total,
                         "cost_usd": cost,
+                        "cost_breakdown": breakdown,
                     })
                     return
 
@@ -329,9 +336,11 @@ class AgentLoop:
 
             # 🔥 Si el for termina sin return, se agotó max_iterations
             await self._emit_stop_with_feedback(ctx)
-            cost = await self._calculate_total_cost(usage_total)
+            breakdown = await self._calculate_cost(usage_total)
+            cost = breakdown["input_cost"] + breakdown["output_cost"]
             self._langfuse_update(
-                generation, "", self.max_iterations, tools_used, usage_total, cost)
+                generation, "", self.max_iterations, tools_used,
+                usage_total, breakdown)
             yield AgentEvent(type="result", data={
                 "final_answer": (
                     f"[Max iterations ({self.max_iterations}) reached without final answer]"
@@ -340,6 +349,7 @@ class AgentLoop:
                 "tools_used": tools_used,
                 "usage_total": usage_total,
                 "cost_usd": cost,
+                "cost_breakdown": breakdown,
             })
 
         except (asyncio.TimeoutError, TimeoutError):
@@ -365,10 +375,13 @@ class AgentLoop:
                     pass
 
     @staticmethod
-    def _langfuse_update(generation, full_content, step, tools_used, usage_total, cost_total):
+    def _langfuse_update(generation, full_content, step, tools_used, usage_total,
+                         cost_breakdown):
         if generation is None:
             return
         try:
+            input_cost = cost_breakdown["input_cost"]
+            output_cost = cost_breakdown["output_cost"]
             generation.update(
                 output=full_content,
                 metadata={"steps": step, "tools_used": tools_used},
@@ -380,8 +393,9 @@ class AgentLoop:
                     "output": usage_total.get("completion_tokens", 0),
                 },
                 cost_details={
-                    "input": cost_total * 0.5,
-                    "output": cost_total * 0.5,
+                    "input": input_cost,
+                    "output": output_cost,
+                    "total": input_cost + output_cost,
                 },
             )
         except Exception as e:
@@ -462,10 +476,8 @@ class AgentLoop:
             total[k] = total.get(k, 0) + v
 
     async def _calculate_total_cost(self, usage: dict[str, int]) -> float:
-        prompt = usage.get("prompt_tokens", 0)
-        completion = usage.get("completion_tokens", 0)
-        model = getattr(self.llm, "model_name", "unknown")
-        return await self.pricing.get_cost(model, prompt, completion)
+        breakdown = await self._calculate_cost(usage)
+        return breakdown["input_cost"] + breakdown["output_cost"]
 
     async def _calculate_cost(self, usage: dict[str, int]) -> dict:
         prompt = usage.get("prompt_tokens", 0)

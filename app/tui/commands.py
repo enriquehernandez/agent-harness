@@ -287,6 +287,16 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
         completion = usage.get("completion_tokens", 0)
         total = usage.get("total_tokens", 0)
 
+        # El desglose real llega en el evento `result`; si falta (eventos
+        # antiguos o mocks), se mantiene la estimación proporcional explícita.
+        breakdown = getattr(app, "last_cost_breakdown", None)
+        if isinstance(breakdown, dict) and "input_cost" in breakdown:
+            input_cost = breakdown.get("input_cost", 0.0)
+            output_cost = breakdown.get("output_cost", 0.0)
+        else:
+            input_cost = cost * (prompt / total) if total else 0.0
+            output_cost = cost * (completion / total) if total else 0.0
+
         txt = f"### 💰 Coste de la Última Llamada\n\n"
         txt += f"**Modelo:** `{model}`\n\n"
 
@@ -296,8 +306,8 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
 
         txt += "| Concepto | Tokens | Coste (USD) |\n"
         txt += "| :--- | :--- | :--- |\n"
-        txt += f"| Entrada | `{prompt}` | `${(cost * (prompt / total) if total else 0):.6f}` |\n"
-        txt += f"| Salida | `{completion}` | `${(cost * (completion / total) if total else 0):.6f}` |\n"
+        txt += f"| Entrada | `{prompt}` | `${input_cost:.6f}` |\n"
+        txt += f"| Salida | `{completion}` | `${output_cost:.6f}` |\n"
         txt += f"| **Total** | `{total}` | **`${cost:.6f}`** |\n"
 
         txt += f"\n**Coste acumulado de la sesión:** `${total_cost:.6f}`\n"

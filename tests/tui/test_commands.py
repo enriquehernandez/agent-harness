@@ -30,6 +30,7 @@ def mock_app():
     app.registry.get.return_value = mock_tool
     app.verbose_mode = False
     app.debug_mode = False
+    app.last_cost_breakdown = {}
     return app
 
 
@@ -1018,6 +1019,28 @@ async def test_cmd_cost(mock_app, ctx):
     await handle_command("/cost", ctx, {}, None, mock_app)
     assert "Coste de la Última Llamada" in mock_app.write_to_chat.call_args[0][0]
     assert "Este modelo es **gratuito**" in mock_app.write_to_chat.call_args[0][0]
+
+
+@pytest.mark.asyncio
+async def test_cmd_cost_reports_exact_input_output_breakdown(mock_app, ctx):
+    """`/cost` usa el desglose real del catálogo, no una regla de tres."""
+    mock_app.agent_loop = MagicMock()
+    mock_app.agent_loop.pricing._prices = {
+        "gpt-4o": {"input": 2.5e-6, "output": 1e-5}}
+    mock_app.last_usage = {"prompt_tokens": 1000,
+                           "completion_tokens": 500, "total_tokens": 1500}
+    mock_app.last_cost = 0.0075
+    mock_app.last_cost_breakdown = {
+        "input_cost": 0.0025, "output_cost": 0.005}
+    mock_app.total_cost = 0.0075
+    mock_app.last_model = "gpt-4o"
+
+    await handle_command("/cost", ctx, {}, None, mock_app)
+
+    message = mock_app.write_to_chat.call_args[0][0]
+    assert "| Entrada | `1000` | `$0.002500` |" in message
+    assert "| Salida | `500` | `$0.005000` |" in message
+    assert "| **Total** | `1500` | **`$0.007500`** |" in message
 
 
 @pytest.mark.asyncio

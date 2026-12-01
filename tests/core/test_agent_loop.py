@@ -404,6 +404,64 @@ async def test_loop_calculate_cost_delegates_to_pricing(fake_llm, basic_registry
 
 
 @pytest.mark.asyncio
+async def test_loop_total_cost_sums_the_real_breakdown(fake_llm, basic_registry):
+    """El total no se calcula con una segunda fórmula de pricing."""
+    loop = AgentLoop(llm=fake_llm, tools=basic_registry)
+    loop.pricing.get_cost_pricing = AsyncMock(
+        return_value={"input_cost": 0.0025, "output_cost": 0.005})
+
+    total = await loop._calculate_total_cost(
+        {"prompt_tokens": 1000, "completion_tokens": 500})
+
+    assert total == 0.0075
+    loop.pricing.get_cost_pricing.assert_awaited_once_with(
+        "fake-model", 1000, 500)
+
+
+@pytest.mark.asyncio
+async def test_loop_stream_result_and_langfuse_share_cost_breakdown(
+        fake_llm, basic_registry):
+    """El evento y Langfuse reciben el mismo desglose entrada/salida."""
+    from app.core.harness import loop as loop_module
+
+    fake_llm._responses = [LLMResponse(
+        content="Listo",
+        usage={"prompt_tokens": 1000, "completion_tokens": 500,
+               "total_tokens": 1500},
+    )]
+    loop = AgentLoop(llm=fake_llm, tools=basic_registry)
+    loop.pricing.get_cost_pricing = AsyncMock(
+        return_value={"input_cost": 0.0025, "output_cost": 0.005})
+    generation = MagicMock()
+    observation_cm = MagicMock()
+    observation_cm.__enter__.return_value = generation
+    langfuse = MagicMock()
+    langfuse.start_as_current_observation.return_value = observation_cm
+
+    with patch.object(loop_module, "langfuse", langfuse):
+        events = [event async for event in loop.stream("Hola")]
+
+    result = next(event.data for event in events if event.type == "result")
+    assert result["cost_usd"] == 0.0075
+    assert result["cost_breakdown"] == {
+        "input_cost": 0.0025, "output_cost": 0.005}
+    assert generation.update.call_args.kwargs["cost_details"] == {
+        "input": 0.0025, "output": 0.005, "total": 0.0075}
+
+
+def test_langfuse_update_publishes_actual_cost_breakdown():
+    """Langfuse recibe importes reales, no un reparto 50/50."""
+    generation = MagicMock()
+
+    AgentLoop._langfuse_update(
+        generation, "respuesta", 1, ["add"], {"prompt_tokens": 1000},
+        {"input_cost": 0.0025, "output_cost": 0.005})
+
+    assert generation.update.call_args.kwargs["cost_details"] == {
+        "input": 0.0025, "output": 0.005, "total": 0.0075}
+
+
+@pytest.mark.asyncio
 async def test_loop_run_emits_prompt_and_stop(fake_llm, basic_registry):
     """El modo headless dispara UserPromptSubmit y Stop sin intervención del usuario."""
     fake_llm._responses = [LLMResponse(content="Listo")]
@@ -1002,12 +1060,16 @@ async def test_loop_stream_tolerates_langfuse_close_error(fake_llm, basic_regist
 
 def test_langfuse_helpers_tolerate_missing_and_broken_generation():
     """Los helpers de Langfuse son best-effort: nunca tiran el agente."""
-    AgentLoop._langfuse_update(None, "respuesta", 1, [], {}, 0.0)
+    AgentLoop._langfuse_update(
+        None, "respuesta", 1, [], {},
+        {"input_cost": 0.0, "output_cost": 0.0})
     AgentLoop._langfuse_error(None, "Timeout")
 
     broken = MagicMock()
     broken.update.side_effect = Exception("Langfuse caído")
-    AgentLoop._langfuse_update(broken, "respuesta", 1, [], {}, 0.0)
+    AgentLoop._langfuse_update(
+        broken, "respuesta", 1, [], {},
+        {"input_cost": 0.0, "output_cost": 0.0})
     AgentLoop._langfuse_error(broken, "Timeout")
     assert broken.update.call_count == 2
 

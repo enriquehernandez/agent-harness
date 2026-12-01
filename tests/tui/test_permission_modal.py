@@ -47,6 +47,27 @@ async def test_permission_modal_compose_without_args_or_diff():
     assert "--- diff ---" in text
 
 
+@pytest.mark.asyncio
+async def test_permission_modal_escapes_markup_in_user_content():
+    """Tool, argumentos y diff se muestran literalmente, nunca como markup."""
+    class ModalHost(App):
+        def compose(self):
+            yield PermissionModal(
+                "[bold]tool[/]",
+                "- `cmd`: [red]ls[/red]",
+                "--- [bold]diff[/] ---",
+            )
+
+    app = ModalHost()
+    async with app.run_test() as pilot:
+        message = app.query_one(PermissionModal).query_one("#message", Static)
+        text = str(message.render())
+
+    assert "[bold]tool[/]" in text
+    assert "[red]ls[/red]" in text
+    assert "--- [bold]diff[/] ---" in text
+
+
 @pytest.mark.parametrize("button_id,expected", [
     ("allow", "y"),
     ("always", "a"),

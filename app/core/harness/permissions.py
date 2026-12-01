@@ -82,6 +82,10 @@ class PermissionBroker:
     tool call no depende de un modal: espera en `event` hasta que alguien llama
     a `reply`. Sin suscriptores, `unattended` decide entre denegar o dejar la
     petición pendiente; nunca se aprueba automáticamente.
+
+    Una respuesta `once` autoriza la firma durante el turno actual: se guarda
+    en `turn_allowed`, resuelve las pendientes con esa misma firma y caduca al
+    empezar o terminar el prompt. `always` sigue siendo persistente.
     """
 
     def __init__(self, *, unattended: Literal["deny", "pending"] = "deny"):
@@ -92,6 +96,8 @@ class PermissionBroker:
         self._listeners: list[Callable[[PermissionRequest],
                                        Awaitable[None] | None]] = []
         self._rejected_sessions: set[str] = set()
+        self.turn_allowed: set[str] = set()
+        self._turn_id = 0
 
     def add_listener(self, listener: Callable[[PermissionRequest],
                                               Awaitable[None] | None]) -> None:
@@ -106,6 +112,22 @@ class PermissionBroker:
             if session_id is None or request.session_id == session_id
         ]
 
+    def begin_turn(self) -> int:
+        """Abre un turno nuevo, olvida el anterior y devuelve su identificador."""
+        self._turn_id += 1
+        self.turn_allowed.clear()
+        return self._turn_id
+
+    def end_turn(self, turn_id: int | None = None) -> None:
+        """Cierra un turno; solo limpia si sigue siendo el turno actual.
+
+        Un prompt cancelado puede ejecutar su `finally` después de que otro
+        prompt haya abierto un turno nuevo; el identificador evita borrar las
+        aprobaciones del turno vigente.
+        """
+        if turn_id is None or turn_id == self._turn_id:
+            self.turn_allowed.clear()
+
     async def request(
         self,
         *,
@@ -118,6 +140,8 @@ class PermissionBroker:
     ) -> PermissionReply:
         if session_id in self._rejected_sessions:
             return PermissionReply.REJECT
+        if signature in self.turn_allowed:
+            return PermissionReply.ONCE
 
         request = PermissionRequest(
             request_id=f"req-{uuid.uuid4().hex[:8]}",
@@ -159,6 +183,13 @@ class PermissionBroker:
         else:
             request.reply = reply
             request.event.set()
+            if reply == PermissionReply.ONCE:
+                self.turn_allowed.add(request.signature)
+                for pending in tuple(self.pending.values()):
+                    if (pending is not request
+                            and pending.signature == request.signature):
+                        pending.reply = PermissionReply.ONCE
+                        pending.event.set()
         return True
 
 
@@ -245,9 +276,10 @@ class PermissionGate:
     def _is_allowed(self, signature: str) -> bool:
         """Una aprobación autoriza exactamente la firma guardada, nunca un glob.
 
-        `y` aprueba una sola llamada; `a` persiste esa firma textual. Si el usuario
-        aprueba `bash:grep *.log`, solo `grep *.log` queda autorizado: `*`, `?` y
-        `[...]` se comparan como caracteres literales, no como patrones.
+        `y` aprueba esa firma durante el turno actual; `a` la persiste para
+        futuros turnos. Si el usuario aprueba `bash:grep *.log`, solo
+        `grep *.log` queda autorizado: `*`, `?` y `[...]` se comparan como
+        caracteres literales, no como patrones.
         """
         return signature in self.session_allowed
 

@@ -68,7 +68,7 @@ Todas estas rutas cuelgan de `DATA_DIR`, configurable en `.env`.
 El Harness guarda el historial completo de cada conversación en `DATA_DIR/sessions/` (`.harness/sessions/` por defecto)
 como archivos JSON. Al reiniciar la TUI, **carga automáticamente la última sesión**.
 
-Comandos: `/session list`, `/session load <id>`, `/session save`, `/session delete <id>`, `/session new`.
+Comandos: `/session list`, `/session load <id>` (sustituye el historial visible), `/session save`, `/session delete <id>` (si borras la activa, se crea otra para no resucitarla al salir) y `/session new`. Los IDs nuevos llevan microsegundos para que dos sesiones creadas en el mismo segundo no compartan archivo.
 
 ### 💰 Pricing y Costes
 
@@ -254,7 +254,7 @@ Si el agente intenta ejecutar una herramienta sensible, la llamada se detiene y 
 ```
 
 - `Ctrl+P` enfoca la barra (la paleta de comandos pasa a `Ctrl+Shift+P`); `↑`/`↓` eligen la petición.
-- `y` permite solo la petición seleccionada; no guarda nada.
+- `y` permite esa firma durante el turno actual: resuelve las pendientes iguales y no vuelve a preguntar dentro del mismo prompt; al empezar o terminar el turno caduca y un prompt nuevo vuelve a pedir permiso. No se guarda nada.
 - `a` guarda la firma **literal** en `.harness/permissions.json` (o `DATA_DIR/permissions.json`) y persiste entre sesiones: aprobar `bash:grep *.log` no autoriza `bash:grep secrets.log`.
 - `n` deniega la petición seleccionada y cierra todas las pendientes de la misma sesión; el subagente recibe un `deny` y no vuelve a preguntar en esa sesión.
 - `/permissions pending` muestra las mismas peticiones en el chat; `/permissions reply <requestID> once|always|reject` sigue disponible para scripts y para quien prefiera escribir el comando. Las respuestas de la barra y del comando pasan por el mismo `PermissionBroker`.

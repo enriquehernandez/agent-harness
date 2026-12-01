@@ -1,5 +1,4 @@
 import json
-import logging
 from pathlib import Path
 
 from app.core.config import settings
@@ -9,6 +8,7 @@ from app.core.harness.hooks import hook_manager
 from app.core.llm.registry import list_providers
 from app.core.llm.base import BaseLLM
 from app.core.llm import close_llm, get_llm
+from app.core.pricing import get_pricing
 
 
 # Códigos de respuesta de un solo uso: se inyectan en la siguiente pregunta y
@@ -489,17 +489,73 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
     elif cmd == "/provider":
         if len(parts) > 1:
             new_provider = parts[1].lower()
+            created: list[BaseLLM] = []
             try:
-                new_llm = get_llm(new_provider)
-                state["provider"] = new_provider
+                # Construimos todo antes de mutar: si un LLM secundario falla,
+                # el proveedor anterior sigue siendo el vigente.
+                new_pricing = get_pricing(new_provider)
+                new_llm = None
+                if app.agent_loop:
+                    new_llm = get_llm(new_provider)
+                    created.append(new_llm)
+                critic = getattr(app, "critic_tool", None)
+                new_critic_llm = None
+                if critic is not None:
+                    new_critic_llm = get_llm(
+                        new_provider, model=settings.A2A_REVIEWER_MODEL or None)
+                    created.append(new_critic_llm)
+                registry = getattr(app, "registry", None)
+                reviewer = (registry.get("delegate_to_reviewer")
+                            if registry is not None else None)
+                new_reviewer_llm = None
+                if reviewer is not None:
+                    new_reviewer_llm = get_llm(new_provider)
+                    created.append(new_reviewer_llm)
+                orchestrator = (registry.get("delegate_task")
+                                if registry is not None else None)
+                new_orchestrator_llm = None
+                if orchestrator is not None:
+                    new_orchestrator_llm = get_llm(new_provider)
+                    created.append(new_orchestrator_llm)
+
+                # Capturamos los clientes viejos antes de tocar nada: reviewer
+                # y orquestador podrían compartir el mismo objeto.
+                old_llms = [llm]
+                if app.agent_loop:
+                    old_llms.append(app.agent_loop.llm)
+                if critic is not None:
+                    old_llms.append(critic.llm)
+                if reviewer is not None:
+                    old_llms.append(reviewer.llm)
+                if orchestrator is not None:
+                    old_llms.append(orchestrator.llm)
+
                 if app.agent_loop:
                     app.agent_loop.llm = new_llm
+                    app.agent_loop.provider_name = new_provider
+                    app.agent_loop.pricing = new_pricing
+                if critic is not None:
+                    critic.llm = new_critic_llm
+                if reviewer is not None:
+                    reviewer.llm = new_reviewer_llm
+                if orchestrator is not None:
+                    orchestrator.llm = new_orchestrator_llm
+
+                state["provider"] = new_provider
                 app.update_dashboard("Listo")
                 await app.write_to_chat(
                     f"✅ Proveedor cambiado a: **{new_provider}**", type="system"
                 )
-                await close_llm(llm)
+                seen: set[int] = set()
+                for old in old_llms:
+                    if old is None or id(old) in seen:
+                        continue
+                    seen.add(id(old))
+                    await close_llm(old)
             except Exception as e:
+                # Si falló a mitad, no dejamos abiertos los clientes nuevos.
+                for pending in created:
+                    await close_llm(pending)
                 await app.write_to_chat(
                     f"❌ Error al cambiar de proveedor: {e}", type="system"
                 )
@@ -564,7 +620,11 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
         old_tokens = ctx.estimate_tokens()
 
         verbose = getattr(app, 'verbose_mode', False)
-        summary_text = await ctx.force_compact(llm, verbose=verbose)
+        try:
+            summary_text = await ctx.force_compact(llm, verbose=verbose)
+        finally:
+            # La estrategia es un cambio temporal aunque la compactación falle.
+            ctx.strategy = previous_strategy
 
         new_len = len(ctx.messages)
         new_tokens = ctx.estimate_tokens()
@@ -575,7 +635,6 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
             f"- Tokens: `{old_tokens}` ➡️ `{new_tokens}`"
         )
         await app.write_to_chat(summary, type="agent")
-        ctx.strategy = previous_strategy
         if verbose and summary_text:
             clean_summary = summary_text.replace("--- Summary of previous conversation ---", "").replace(
                 "----------------------------------------", "").strip()
@@ -607,13 +666,11 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
         if len(parts) > 1:
             subcmd = parts[1].lower()
             if subcmd == "on":
-                logger.setLevel(logging.DEBUG)
-                app.debug_mode = True
+                # El panel, `debug_mode` y el nivel del logger se mueven juntos;
+                # F1 usa el mismo camino.
                 await app.toggle_debug_panel(True)
                 await app.write_to_chat("🔔 **Debug ACTIVADO.** Panel abierto.", type="system")
             elif subcmd == "off":
-                logger.setLevel(logging.INFO)
-                app.debug_mode = False
                 await app.toggle_debug_panel(False)
                 await app.write_to_chat("🔕 **Debug DESACTIVADO.** Panel cerrado.", type="system")
             elif subcmd == "clear":
@@ -622,7 +679,8 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
             else:
                 await app.write_to_chat(f"❌ Subcomando desconocido: `{subcmd}`. Usa `on`, `off` o `clear`.", type="system")
         else:
-            status = "ACTIVADO" if logger.level == logging.DEBUG else "DESACTIVADO"
+            status = ("ACTIVADO" if getattr(app, "debug_mode", False)
+                      else "DESACTIVADO")
             await app.write_to_chat(f"🪲 **Debug:** `{status}`\nUsa `/debug on`, `/debug off` o `/debug clear`.", type="system")
         return True
 
@@ -835,6 +893,14 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
                         if repair_counts and getattr(app, "agent_loop", None):
                             app.agent_loop.repair_counts = repair_counts
 
+                        # El historial cargado sustituye al visible: sin esto
+                        # la pantalla seguiría mostrando la conversación anterior.
+                        try:
+                            scroll = app.query_one("#chat-scroll")
+                            await scroll.remove_children()
+                        except Exception:
+                            pass
+
                         await app.write_to_chat(
                             f"✅ Sesión `{session_id}` cargada ({len(messages)} mensajes, "
                             f"{len(repair_counts)} tools en reparación).",
@@ -852,7 +918,19 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
                     session_id = parts[2]
                     from app.core.harness.session import SessionManager
                     if SessionManager.delete_session(session_id):
-                        await app.write_to_chat(f"✅ Sesión `{session_id}` eliminada.", type="system")
+                        active = getattr(app, "session_manager", None)
+                        if getattr(active, "session_id", None) == session_id:
+                            # Si la sesión borrada era la activa, seguir
+                            # guardando en ella la resucitaría al salir.
+                            app.session_manager = SessionManager()
+                            await app.write_to_chat(
+                                f"✅ Sesión `{session_id}` eliminada. "
+                                f"Nueva sesión activa: "
+                                f"`{app.session_manager.session_id}`.",
+                                type="system",
+                            )
+                        else:
+                            await app.write_to_chat(f"✅ Sesión `{session_id}` eliminada.", type="system")
                     else:
                         await app.write_to_chat(f"❌ Sesión `{session_id}` no encontrada.", type="system")
                 else:

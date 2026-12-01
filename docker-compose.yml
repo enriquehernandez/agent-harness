@@ -1,18 +1,19 @@
-version: "3.8"
-
 services:
   agent-harness:
     build: .
+    image: agent-harness:local
     container_name: agent-harness
+    init: true
     env_file:
       - .env
     stdin_open: true # Necesario para TUI
     tty: true # Necesario para TUI
+    # Mismo UID/GID que crea el Dockerfile: sin root dentro del contenedor.
+    user: "1000:1000"
     volumes:
-      # Montamos el código para desarrollo (opcional)
-      - .:/app
-      # Montamos los archivos locales de configuración
+      # Solo configuración y datos: montar el repo entero pisaría el .venv
+      # de la imagen con el del host.
       - ./mcp_config.json:/app/mcp_config.json:ro
-      - ./.harness:/app/.harness # 🔥 Persistimos toda la carpeta de datos
+      - ./.harness:/app/.harness
     working_dir: /app
-    command: uv run python -m app.main
+    command: ["python", "-m", "app.main"]

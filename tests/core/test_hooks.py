@@ -894,6 +894,29 @@ def test_registry_matcher_accepts_regex_and_alternatives(
     assert warn.called is (matcher == "[")
 
 
+@pytest.mark.parametrize("matcher,tool_name,expected", [
+    ("*", "bash", True),
+    ("*", "mcp__github_read", True),
+    ("*", None, True),
+    ("bash*", "bash", True),
+    ("bash*", "bash_tool", True),
+    ("bash*", "read_file", False),
+    ("mcp__*", "mcp__github_read", True),
+    ("mcp__*", "read_file", False),
+    ("*|read_file", "write_file", True),
+])
+def test_registry_matcher_star_is_glob(matcher, tool_name, expected):
+    """`*` es un comodín de nombre, no una regex inválida."""
+    registry = HookRegistry({"hooks": {"PreToolUse": [{
+        "matcher": matcher, "hooks": [{"command": "hook"}]}]}})
+
+    with patch.object(hooks_module.logger, "warning") as warn:
+        found = bool(registry.for_event("PreToolUse", tool_name))
+
+    assert found is expected
+    warn.assert_not_called()
+
+
 @pytest.mark.parametrize("rule,tool_name,tool_input,expected", [
     ("bash:rm *", "bash", {"command": "rm -f x"}, True),
     ("bash:rm *", "bash", {"command": "ls"}, False),

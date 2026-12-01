@@ -256,14 +256,28 @@ class HookRegistry:
 
     @staticmethod
     def _matches(matcher: str, tool_name: str | None) -> bool:
-        """Acepta nombres exactos, alternativas `|` y regex (`mcp__.*`)."""
+        """Acepta nombres exactos, glob (`bash*`) y regex (`mcp__.*`).
+
+        `*` sin otros metacaracteres es un comodín de nombre. Las expresiones
+        con anclas, clases, paréntesis o backslash siguen siendo regex, igual
+        que el patrón documentado `mcp__.*`.
+        """
         if not matcher:
             return True
+        regex_chars = "^$[]()\\"
         for alternative in matcher.split("|"):
             candidate = alternative.strip()
             if not candidate:
                 continue
-            if any(char in candidate for char in "*^$[]()\\"):
+            is_glob = (
+                "*" in candidate
+                and ".*" not in candidate
+                and not any(char in candidate for char in regex_chars)
+            )
+            if is_glob:
+                if fnmatch.fnmatchcase(tool_name or "", candidate):
+                    return True
+            elif any(char in candidate for char in "*" + regex_chars):
                 try:
                     if re.fullmatch(candidate, tool_name or ""):
                         return True

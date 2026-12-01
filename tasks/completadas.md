@@ -2,6 +2,15 @@
 
 > Cada tarea registrada debe cumplir `tasks/DEFINITION_OF_DONE.md`: tests/cobertura, pasos de verificación en TUI documentados en `Prueba en TUI`, seguridad, documentación y puerta de commit. Los pasos de las entradas históricas quedan escritos para poder repetirlos; ejecutarlos o confirmarlos antes de proponer cualquier commit.
 
+## P2.4 Logs y observabilidad seguros
+
+- **Objetivo:** no guardar payloads completos con claves, sincronizar el collector y limitar el tamaño de los logs.
+- **Diseño elegido:** `redact()` recorre dicts/listas, sustituye por `[REDACTED]` las claves sensibles (`api_key`, `Authorization`, `token`, `password`, `secret`, …), los tokens con prefijo (`sk-`, `gsk_`, `pk-lf-`, `AKIA…`), las cabeceras `Bearer` y las asignaciones `clave=valor`, y recorta cada valor a `LOG_PAYLOAD_MAX_CHARS`. `DailyFileHandler` hereda de `RotatingFileHandler` y añade rotación por tamaño (`LOG_MAX_BYTES`, `LOG_BACKUP_COUNT`) además del cambio diario; redacta antes de escribir y comparte el `record` limpio con el collector. `DebugEventCollector` usa un `threading.Lock` para ambas listas, limita a 50 eventos y entrega copias desde `get_debug_events()`/`get_agent_flow()`. `HookManager._log_hook()` y `_record_error()` redactan antes de publicar. `log_agent_flow()` usa `logger.handle()`, así que el flujo A2A llega al fichero y al panel (antes solo al panel). `.env.example`, README, `docs/herramientas.md` y PRODUCT_BLUEPRINT actualizados.
+- **Estado:** Completada.
+- **Tests:** TDD: los tests de redacción/rotación/flujo fallaron antes del código. `uv run tom test` → 806 passed, 100 % (7 tests nuevos entre `tests/core/test_logger.py` y `tests/core/test_hooks.py`).
+- **Prueba en TUI:** smoke con `AgentHarnessApp().run_test()` (fake/memory, `DATA_DIR` temporal): se emitió un hook con `api_key`, `Bearer` y `token=…`, F1 lo resumió sin secretos (`[REDACTED]`) y el `Tree` mostró `analyst start`; el fichero diario incluyó `analyst:start` y tampoco contenía los secretos.
+- **DoD:** ✅ tests/cobertura · ✅ TUI smoke · ✅ seguridad (redacción y límites) · ✅ docs/PRODUCT_BLUEPRINT · ⛔ pendiente de aprobación explícita para commit.
+
 ## P2.3 Arreglar Docker y Compose
 
 - **Objetivo:** imagen reproducible y sin root, `.dockerignore` que no rompa la configuración MCP y Compose que no pise el venv de la imagen.

@@ -18,8 +18,5 @@ Sin tareas pendientes.
 ### P2.1 Sanear la suite de tests (seguimiento)
 - Quedan smoke tests sin assert explícito donde el contrato es “no lanza excepción”; revisar caso a caso si merece una aserción observable. Las definiciones duplicadas y las referencias a números de línea en los archivos señalados ya se limpiaron.
 
-### P2.4 Logs y observabilidad seguros
-- `app/core/logger.py` y `app/core/harness/hooks.py` guardan payloads completos sin redactar claves; el collector no usa lock; el flujo A2A no llega al fichero. Redactar, sincronizar y limitar el tamaño de logs.
-
 ### P2.5 Deuda técnica diversa
 - Código muerto y duplicado (`app/core/llm/providers/openai_provider.py`, `app/core/logger.py`, `app/core/harness/context.py`, `app/core/harness/a2a/base.py`); coste repartido 50/50 (`app/core/harness/loop.py`); búsqueda FTS5 como frase exacta (`app/core/harness/memory/backends/sqlite.py`); backend vectorial sin umbral de distancia (`app/core/harness/memory/backends/vector.py`); `InMemoryRingStore` con `limit=0` devuelve todo; matchers de hooks con `*` tratados como regex (`app/core/harness/hooks.py`).

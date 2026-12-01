@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 import httpx
 
 from app.core.config import settings
-from app.core.logger import logger
+from app.core.logger import logger, redact
 from app.core.llm import close_llm
 
 
@@ -359,8 +359,8 @@ class HookManager:
 
     def _record_error(self, event_name: str, entry: dict, message: Any) -> None:
         text = str(message or "").strip()
-        self.errors[self._handler_key(event_name, entry)] = (
-            text or "error sin motivo")[:300]
+        self.errors[self._handler_key(event_name, entry)] = str(
+            redact(text or "error sin motivo"))[:300]
 
     @staticmethod
     def _format_hook_error(
@@ -379,8 +379,8 @@ class HookManager:
 
     @staticmethod
     def _log_hook(payload: dict) -> None:
-        """Publica el ciclo de vida del hook como JSON en el panel de debug."""
-        logger.info(json.dumps(payload, ensure_ascii=False))
+        """Publica el ciclo de vida del hook como JSON, ya redactado."""
+        logger.info(json.dumps(redact(payload), ensure_ascii=False))
 
     def _stat_mtime(self) -> float | None:
         try:

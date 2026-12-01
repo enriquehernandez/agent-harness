@@ -15,6 +15,9 @@ class Settings(BaseSettings):
 
     # Seguridad
     LOG_LEVEL: str = "INFO"
+    LOG_MAX_BYTES: int = 10_000_000
+    LOG_BACKUP_COUNT: int = 3
+    LOG_PAYLOAD_MAX_CHARS: int = 4000
     ENABLE_PROMPT_CACHING: bool = True
     HOOK_TLS_CA_FILE: str = ""
 

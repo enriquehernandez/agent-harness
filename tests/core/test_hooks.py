@@ -1362,6 +1362,32 @@ def test_describe_lists_hooks_truncates_and_shows_errors(tmp_path):
     assert "Config:" in description
 
 
+def test_hook_log_redacts_secrets():
+    """El JSON del panel no expone claves ni cabeceras Authorization."""
+    payload = {
+        "hook": "handler",
+        "input": {
+            "api_key": "sk-live-1234567890abcdef",
+            "command": "curl -H 'Authorization: Bearer abcdefghijklmnop'",
+        },
+        "output": {"additionalContext": "token=super-secreto"},
+    }
+
+    with patch.object(hooks_module.logger, "info") as info:
+        hooks_module.HookManager._log_hook(payload)
+
+    text = info.call_args.args[0]
+    assert "sk-live-1234567890abcdef" not in text
+    assert "abcdefghijklmnop" not in text
+    assert "super-secreto" not in text
+    assert "[REDACTED]" in text
+
+    manager = HookManager(config_file=Path("no-existe.json"))
+    entry = {"command": "echo hola"}
+    manager._record_error("Stop", entry, "token=super-secreto")
+    assert "super-secreto" not in next(iter(manager.errors.values()))
+
+
 @pytest.mark.asyncio
 async def test_emit_logs_hook_lifecycle_with_matcher_input_and_output(tmp_path):
     """Cada handler y el evento global dejan un JSON en el panel de debug."""

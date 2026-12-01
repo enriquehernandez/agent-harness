@@ -51,14 +51,26 @@ class MCPClient:
         await self.disconnect()
         self.exit_stack = AsyncExitStack()
 
-        read, write = await self.exit_stack.enter_async_context(
-            stdio_client(self.server_params)
-        )
-        self.session = await self.exit_stack.enter_async_context(
-            ClientSession(read, write)
-        )
-        await self.session.initialize()
-        logger.info(f"MCP conectado exitosamente: {self.command}")
+        try:
+            read, write = await self.exit_stack.enter_async_context(
+                stdio_client(self.server_params)
+            )
+            session = await self.exit_stack.enter_async_context(
+                ClientSession(read, write)
+            )
+            await session.initialize()
+            self.session = session
+            logger.info(f"MCP conectado exitosamente: {self.command}")
+        except BaseException:
+            # No publicar una sesión a medio inicializar: dejaría connect()
+            # corto-circuitado y cualquier tool usaría una sesión zombie.
+            self.session = None
+            try:
+                await self.exit_stack.aclose()
+            except Exception:
+                pass
+            self.exit_stack = AsyncExitStack()
+            raise
 
     @retry(
         stop=stop_after_attempt(3),
@@ -76,7 +88,6 @@ class MCPClient:
                 self._do_connect(),
                 timeout=settings.MCP_CONNECT_TIMEOUT,
             )
-            logger.info(f"MCP conectado exitosamente: {self.command}")
             return
         except asyncio.TimeoutError:
             logger.warning(f"Timeout conectando a MCP {self.command}")
@@ -112,6 +123,9 @@ class MCPClient:
 
         for mcp_tool in mcp_tools.tools:
             prefixed_name = f"mcp_{server_name}_{mcp_tool.name}"
+            annotations = getattr(mcp_tool, "annotations", None)
+            read_only = getattr(annotations, "read_only_hint", False) is True
+            idempotent = getattr(annotations, "idempotent_hint", False) is True
             tool = MCPToolProxy(
                 name=prefixed_name,
                 original_name=mcp_tool.name,
@@ -120,6 +134,8 @@ class MCPClient:
                     "type": "object", "properties": {}},
                 client=self,
                 server_name=server_name,
+                read_only_hint=read_only,
+                idempotent_hint=idempotent,
             )
             registry.register(tool)
 
@@ -135,6 +151,8 @@ class MCPToolProxy(BaseTool):
         client: MCPClient,
         server_name: str = "unknown",
         original_name: str | None = None,
+        read_only_hint: bool = False,
+        idempotent_hint: bool = False,
     ):
         self.name = name
         self.description = f"[MCP] ({server_name}) {description}"
@@ -142,6 +160,9 @@ class MCPToolProxy(BaseTool):
         self.client = client
         self.server_name = server_name
         self.original_name = original_name or name
+        # Solo reintentar cuando el servidor declara la operación como segura.
+        # Por defecto asumimos que puede tener efectos y no la repetimos.
+        self.retry_safe = bool(read_only_hint or idempotent_hint)
 
     async def _call(self, **kwargs) -> ToolResult:
         result = await asyncio.wait_for(
@@ -176,6 +197,12 @@ class MCPToolProxy(BaseTool):
             return await self._call(**kwargs)
 
         except Exception as e:
+            if not self.retry_safe:
+                logger.warning(
+                    f"Fallo en tool MCP {self.name}: {e}. "
+                    "No se reintenta porque la operación puede no ser idempotente.")
+                return ToolResult(success=False, content="", error=str(e))
+
             logger.warning(
                 f"Fallo en tool MCP {self.name}: {e}. Intentando reconexión...")
 

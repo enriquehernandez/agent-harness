@@ -1,7 +1,8 @@
+import logging
 from datetime import datetime
 
 import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, PropertyMock, call, patch
 from app.core.harness.memory.base import MemoryEntry
 from app.tui.commands import handle_command, AVAILABLE_COMMANDS
 from app.core.harness.context import ContextManager
@@ -273,6 +274,76 @@ async def test_cmd_model_change_error(mock_app, ctx):
 
 
 @pytest.mark.asyncio
+async def test_cmd_provider_refreshes_pricing_and_secondary_llms(mock_app, ctx):
+    """`/provider` no deja pricing, crítico, reviewer ni A2A en el proveedor viejo."""
+    from app.core.config import settings
+
+    previous = MagicMock()
+    previous.close = AsyncMock()
+    old_critic = MagicMock()
+    old_critic.close = AsyncMock()
+    old_reviewer = MagicMock()
+    old_reviewer.close = AsyncMock()
+    old_orchestrator = MagicMock()
+    old_orchestrator.close = AsyncMock()
+
+    mock_app.agent_loop = MagicMock()
+    mock_app.agent_loop.llm = previous
+    mock_app.critic_tool = MagicMock()
+    mock_app.critic_tool.llm = old_critic
+    reviewer = MagicMock()
+    reviewer.llm = old_reviewer
+    orchestrator = MagicMock()
+    orchestrator.llm = old_orchestrator
+    mock_app.registry.get.side_effect = lambda name: {
+        "delegate_to_reviewer": reviewer,
+        "delegate_task": orchestrator,
+    }.get(name)
+
+    new_agent = MagicMock()
+    new_critic = MagicMock()
+    new_reviewer = MagicMock()
+    new_orchestrator = MagicMock()
+    pricing = MagicMock()
+
+    with patch("app.tui.commands.get_llm",
+               side_effect=[new_agent, new_critic, new_reviewer,
+                            new_orchestrator]) as get_llm_mock, \
+         patch("app.tui.commands.get_pricing",
+               return_value=pricing) as pricing_mock:
+        assert await handle_command(
+            "/provider fake", ctx, {"provider": "openai"}, previous,
+            mock_app) is True
+
+    assert mock_app.agent_loop.llm is new_agent
+    assert mock_app.agent_loop.provider_name == "fake"
+    assert mock_app.agent_loop.pricing is pricing
+    assert mock_app.critic_tool.llm is new_critic
+    assert reviewer.llm is new_reviewer
+    assert orchestrator.llm is new_orchestrator
+    assert call("fake", model=settings.A2A_REVIEWER_MODEL or None) in (
+        get_llm_mock.call_args_list)
+    pricing_mock.assert_called_once_with("fake")
+    for old in (previous, old_critic, old_reviewer, old_orchestrator):
+        old.close.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_cmd_compact_restores_strategy_when_compaction_fails(mock_app, ctx):
+    """Si la compactación falla, la estrategia anterior debe volver."""
+    ctx.set_strategy("sliding")
+    previous = ctx.strategy
+
+    with patch.object(ctx, "force_compact", new_callable=AsyncMock,
+                      side_effect=RuntimeError("boom")):
+        with pytest.raises(RuntimeError, match="boom"):
+            await handle_command(
+                "/compact summarize", ctx, {}, MagicMock(), mock_app)
+
+    assert ctx.strategy is previous
+
+
+@pytest.mark.asyncio
 async def test_cmd_compact(mock_app, ctx):
     for i in range(10):
         ctx.add_user(f"Msg {i}")
@@ -305,20 +376,42 @@ async def test_cmd_verbose_show(mock_app, ctx):
 
 @pytest.mark.asyncio
 async def test_cmd_debug(mock_app, ctx):
-    assert await handle_command("/debug on", ctx, {}, None, mock_app) is True
-    mock_app.toggle_debug_panel.assert_called_with(True)
+    from app.core.logger import logger
 
-    assert await handle_command("/debug off", ctx, {}, None, mock_app) is True
-    mock_app.toggle_debug_panel.assert_called_with(False)
+    previous_level = logger.level
+    try:
+        assert await handle_command("/debug on", ctx, {}, None, mock_app) is True
+        mock_app.toggle_debug_panel.assert_called_with(True)
 
-    assert await handle_command("/debug clear", ctx, {}, None, mock_app) is True
-    mock_app.clear_debug_events.assert_called_once()
+        assert await handle_command("/debug off", ctx, {}, None, mock_app) is True
+        mock_app.toggle_debug_panel.assert_called_with(False)
+
+        assert await handle_command("/debug clear", ctx, {}, None, mock_app) is True
+        mock_app.clear_debug_events.assert_called_once()
+    finally:
+        logger.setLevel(previous_level)
 
 
 @pytest.mark.asyncio
 async def test_cmd_debug_show(mock_app, ctx):
     assert await handle_command("/debug", ctx, {}, None, mock_app) is True
     assert "Debug" in mock_app.write_to_chat.call_args[0][0]
+
+
+@pytest.mark.asyncio
+async def test_cmd_debug_show_reflects_f1_state(mock_app, ctx):
+    """`/debug` debe leer el mismo estado que alterna F1, no solo el logger."""
+    from app.core.logger import logger
+
+    previous_level = logger.level
+    logger.setLevel(logging.INFO)
+    mock_app.debug_mode = True
+    try:
+        assert await handle_command("/debug", ctx, {}, None, mock_app) is True
+    finally:
+        logger.setLevel(previous_level)
+
+    assert "ACTIVADO" in mock_app.write_to_chat.call_args[0][0]
 
 
 @pytest.mark.asyncio
@@ -617,6 +710,64 @@ async def test_cmd_session_load_rejects_unsafe_id(mock_app, ctx):
 
     assert any("no válido" in str(call.args[0])
                for call in mock_app.write_to_chat.call_args_list)
+
+
+@pytest.mark.asyncio
+async def test_cmd_session_load_clears_the_chat(mock_app, ctx):
+    """Cargar una sesión sustituye el historial visible, no lo mezcla."""
+    mock_app.ctx = ContextManager(system_prompt="System")
+    with patch("app.core.harness.session.SessionManager") as mock_sm:
+        sm = mock_sm.return_value
+        sm.load.return_value = [{"role": "user", "content": "Hola"}]
+        sm.load_metadata.return_value = {}
+
+        assert await handle_command(
+            "/session load 123", ctx, {}, None, mock_app) is True
+
+    mock_app.query_one.return_value.remove_children.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_cmd_session_load_survives_chat_cleanup_error(mock_app, ctx):
+    """Si limpiar el chat falla, el historial cargado sigue valiendo."""
+    mock_app.ctx = ContextManager(system_prompt="System")
+    mock_app.query_one.return_value.remove_children = AsyncMock(
+        side_effect=RuntimeError("sin scroll"))
+    with patch("app.core.harness.session.SessionManager") as mock_sm:
+        sm = mock_sm.return_value
+        sm.load.return_value = [{"role": "user", "content": "Hola"}]
+        sm.load_metadata.return_value = {}
+
+        assert await handle_command(
+            "/session load 123", ctx, {}, None, mock_app) is True
+
+    assert "Sesión `123` cargada" in mock_app.write_to_chat.call_args[0][0]
+
+
+@pytest.mark.asyncio
+async def test_cmd_session_delete_active_does_not_resurrect_it(
+        mock_app, ctx, tmp_path):
+    """Borrar la sesión activa cambia a otra; el `save` final no la recrea."""
+    from app.core.harness.session import SessionManager as RealSessionManager
+
+    sessions_dir = tmp_path / "sessions"
+    sessions_dir.mkdir()
+    with patch("app.core.config.Settings.sessions_dir",
+               new_callable=PropertyMock) as dir_mock:
+        dir_mock.return_value = sessions_dir
+        active = RealSessionManager.new()
+        mock_app.session_manager = active
+
+        assert await handle_command(
+            f"/session delete {active.session_id}", ctx, {}, None,
+            mock_app) is True
+
+        assert not active.session_file.exists()
+        assert mock_app.session_manager is not active
+        assert mock_app.session_manager.session_id != active.session_id
+
+        mock_app.session_manager.save(ctx, None)
+        assert not active.session_file.exists()
 
 
 @pytest.mark.asyncio
@@ -932,6 +1083,44 @@ async def test_cmd_provider_change_closes_previous_llm(mock_app, ctx):
 
 
 @pytest.mark.asyncio
+async def test_cmd_provider_closes_a_shared_llm_only_once(mock_app, ctx):
+    """Si varios componentes comparten cliente, se cierra una sola vez."""
+    shared = MagicMock()
+    shared.close = AsyncMock()
+    mock_app.agent_loop = MagicMock()
+    mock_app.agent_loop.llm = shared
+    mock_app.critic_tool = MagicMock()
+    mock_app.critic_tool.llm = shared
+
+    with patch("app.tui.commands.get_pricing", return_value=MagicMock()), \
+         patch("app.tui.commands.get_llm", return_value=MagicMock()):
+        assert await handle_command(
+            "/provider fake", ctx, {}, shared, mock_app) is True
+
+    shared.close.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_cmd_provider_failure_closes_newly_created_llm(mock_app, ctx):
+    """Un fallo a mitad de la sustitución no deja abierto lo ya creado."""
+    new_agent = MagicMock()
+    mock_app.agent_loop = MagicMock()
+    mock_app.critic_tool = MagicMock()
+
+    with patch("app.tui.commands.get_pricing", return_value=MagicMock()), \
+         patch("app.tui.commands.get_llm",
+               side_effect=[new_agent, RuntimeError("boom")]), \
+         patch("app.tui.commands.close_llm",
+               new_callable=AsyncMock) as close:
+        assert await handle_command(
+            "/provider fake", ctx, {}, MagicMock(), mock_app) is True
+
+    close.assert_awaited_once_with(new_agent)
+    assert "Error al cambiar de proveedor" in (
+        mock_app.write_to_chat.call_args[0][0])
+
+
+@pytest.mark.asyncio
 async def test_cmd_provider_show_change_and_error(mock_app, ctx):
     """Cubre todas las ramas de /provider (mostrar, cambiar y error)."""
     llm = MagicMock()
@@ -949,7 +1138,7 @@ async def test_cmd_provider_show_change_and_error(mock_app, ctx):
     with patch("app.tui.commands.get_llm", return_value=new_llm) as mock_get:
         state = {}
         assert await handle_command("/provider FAKE", ctx, state, llm, mock_app) is True
-        mock_get.assert_called_once_with("fake")
+        assert call("fake") in mock_get.call_args_list
         assert state == {"provider": "fake"}
         assert mock_app.agent_loop.llm is new_llm
         mock_app.update_dashboard.assert_called_with("Listo")

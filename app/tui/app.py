@@ -1,3 +1,4 @@
+import logging
 import os
 from textual_image.widget import HalfcellImage
 import asyncio
@@ -14,6 +15,7 @@ from textual_image.widget import Image as TerminalImage
 from textual import work
 from textual.screen import ModalScreen
 from textual.suggester import SuggestFromList, Suggester
+from textual.markup import escape
 from rich.syntax import Syntax
 
 from app.core.llm import close_llm, get_llm
@@ -92,6 +94,7 @@ class AgentHarnessApp(App):
         self.attached_images = []
         self.debug_mode = False
         self._debug_refresh_lock = asyncio.Lock()
+        self._permission_modal_lock = asyncio.Lock()
         self.verbose_mode = False
         self.pending_mode = None
         self.pending_question = None
@@ -380,21 +383,27 @@ class AgentHarnessApp(App):
                 diff_text = "\n".join(
                     lines[:50]) + f"\n\n... [TRUNCADO: {len(lines) - 50} líneas más] ..."
 
-        try:
-            result = await asyncio.wait_for(
-                self.push_screen_wait(PermissionModal(
-                    tool_name, args_str, diff_text)),
-                timeout=settings.LLM_STREAM_TIMEOUT
-            )
-        except asyncio.TimeoutError:
-            result = "n"
+        # Serializamos los modales: dos peticiones a la vez no deben solaparse.
+        async with self._permission_modal_lock:
+            modal = PermissionModal(tool_name, args_str, diff_text)
+            try:
+                result = await asyncio.wait_for(
+                    self.push_screen_wait(modal),
+                    timeout=settings.LLM_STREAM_TIMEOUT
+                )
+            except asyncio.TimeoutError:
+                result = "n"
+                # `wait_for` cancela la espera, pero no retira la pantalla.
+                if modal in self.screen_stack:
+                    await modal.dismiss("n")
 
+        safe_signature = escape(signature)
         if result == "y":
-            await self.write_to_chat(f"✅ Permiso **concedido** para ejecutar: `{signature}`", type="system")
+            await self.write_to_chat(f"✅ Permiso **concedido** para ejecutar: `{safe_signature}`", type="system")
         elif result == "a":
-            await self.write_to_chat(f"✅ Permiso **concedido permanentemente** para ejecutar: `{signature}`", type="system")
+            await self.write_to_chat(f"✅ Permiso **concedido permanentemente** para ejecutar: `{safe_signature}`", type="system")
         else:
-            await self.write_to_chat(f"❌ Permiso **denegado** para ejecutar: `{signature}`", type="system")
+            await self.write_to_chat(f"❌ Permiso **denegado** para ejecutar: `{safe_signature}`", type="system")
 
         self.query_one("#input-box", FileAwareInput).focus()
         return result
@@ -402,10 +411,11 @@ class AgentHarnessApp(App):
     async def _on_permission_request(self, request) -> None:
         """Avisa sin modal: la petición queda lista para responder por su ID."""
         await self.write_to_chat(
-            f"🔐 **Permiso pendiente** `{request.request_id}` · "
-            f"sesión `{request.session_id}` · `{request.tool_name}` → "
-            f"`{request.signature}`. `Ctrl+P` → ↑/↓ y `y`/`a`/`n`, "
-            f"o `/permissions reply {request.request_id} once|always|reject`.",
+            f"🔐 **Permiso pendiente** `{escape(request.request_id)}` · "
+            f"sesión `{escape(request.session_id)}` · "
+            f"`{escape(request.tool_name)}` → `{escape(request.signature)}`. "
+            f"`Ctrl+P` → ↑/↓ y `y`/`a`/`n`, "
+            f"o `/permissions reply {escape(request.request_id)} once|always|reject`.",
             type="system",
         )
         await self._refresh_permission_bar()
@@ -436,23 +446,22 @@ class AgentHarnessApp(App):
             await self._refresh_permission_bar()
 
     async def action_toggle_debug(self) -> None:
-        self.debug_mode = not self.debug_mode
+        await self.toggle_debug_panel(not self.debug_mode)
+
+    async def toggle_debug_panel(self, show: bool) -> None:
+        """Único camino para panel, `debug_mode` y nivel del logger.
+
+        Lo usan tanto F1 como `/debug`, de modo que el estado que muestra el
+        comando siempre coincide con lo que ve el usuario.
+        """
+        self.debug_mode = show
+        logger.setLevel(logging.DEBUG if show else logging.INFO)
         panel = self.query_one("#debug-panel")
-        if self.debug_mode:
-            panel.display = True
+        panel.display = show
+        if show:
             await self._refresh_debug_list()
             self.query_one("#debug-list", ListView).focus()
         else:
-            panel.display = False
-            self.query_one("#input-box", FileAwareInput).focus()
-
-    async def toggle_debug_panel(self, show: bool) -> None:
-        panel = self.query_one("#debug-panel")
-        if show:
-            panel.display = True
-            await self._refresh_debug_list()
-        else:
-            panel.display = False
             self.query_one("#input-box", FileAwareInput).focus()
 
     def clear_debug_events(self) -> None:
@@ -574,6 +583,10 @@ class AgentHarnessApp(App):
         await self._stream_user_message(user_input, loading)
 
     async def _stream_user_message(self, user_input: str, loading: LoadingIndicator) -> None:
+        # Cada prompt abre un turno nuevo: `once` no se hereda del anterior.
+        permission_turn = None
+        if self.permission_broker is not None:
+            permission_turn = self.permission_broker.begin_turn()
         # Mostramos primero el mensaje y el indicador: los hooks pueden llamar
         # a un LLM y no deben retrasar la respuesta visual de la TUI.
         self.update_dashboard("Pensando...")
@@ -603,6 +616,9 @@ class AgentHarnessApp(App):
             await self.write_to_chat(f"❌ **Error inesperado:** {e}", type="system")
             logger.error(f"Error en process_input: {e}", exc_info=True)
         finally:
+            # Al cerrar el turno, las aprobaciones `once` dejan de valer.
+            if self.permission_broker is not None:
+                self.permission_broker.end_turn(permission_turn)
             loading.display = False
             self.query_one("#input-box", FileAwareInput).focus()
             self._end_pending_mode(temp_msg)
@@ -719,6 +735,10 @@ class AgentHarnessApp(App):
         user_text = await self._expand_skills(user_text)
 
         if self.attached_images:
+            # Un prompt con imagen también abre un turno de permisos propio.
+            permission_turn = None
+            if self.permission_broker is not None:
+                permission_turn = self.permission_broker.begin_turn()
             display_text = user_text if user_text else "[Imagen adjunta]"
             await self.write_to_chat(display_text, type="user")
             self.update_dashboard("Pensando...")
@@ -745,6 +765,8 @@ class AgentHarnessApp(App):
             except Exception as e:
                 await self.write_to_chat(f"❌ **Error:** {e}", type="system")
             finally:
+                if self.permission_broker is not None:
+                    self.permission_broker.end_turn(permission_turn)
                 loading.display = False
                 self.query_one("#input-box", FileAwareInput).focus()
                 self._end_pending_mode(temp_msg)

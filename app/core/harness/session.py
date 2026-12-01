@@ -36,7 +36,10 @@ class SessionManager:
     """Gestiona el guardado y carga de sesiones en .harness/sessions/."""
 
     def __init__(self, session_id: str | None = None):
-        session_id = session_id or datetime.now().strftime("%Y%m%d_%H%M%S")
+        # Los microsegundos evitan que dos sesiones creadas en el mismo segundo
+        # compartan archivo (por ejemplo, tras borrar la sesión activa).
+        session_id = session_id or datetime.now().strftime(
+            "%Y%m%d_%H%M%S_%f")
         _validate_session_id(session_id)
         self.session_id = session_id
         self.session_file = settings.sessions_dir / f"{self.session_id}.json"

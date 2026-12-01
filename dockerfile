@@ -1,34 +1,52 @@
-# Usamos una imagen base ligera de Python
+# Imagen base ligera de Python.
 FROM python:3.11-slim-bookworm
 
-# Instalamos Node.js (necesario para MCP de npx) y dependencias del sistema
-RUN apt-get update && apt-get install -y \
-    curl \
-    git \
-    && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
-    && apt-get install -y nodejs \
+# uv se copia desde su imagen oficial con versión fija: ni `curl | bash` ni
+# instalaciones que cambian entre builds.
+COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /uvx /bin/
+
+ENV PYTHONUNBUFFERED=1 \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_NO_DEV=1 \
+    UV_PYTHON_DOWNLOADS=never
+
+# Node.js 20 desde NodeSource con clave firmada (sin `curl | bash`). Lo
+# necesitan los servidores MCP que se lanzan con `npx`.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        git \
+        gnupg \
+    && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
+        -o /usr/share/keyrings/nodesource.asc \
+    && echo "deb [signed-by=/usr/share/keyrings/nodesource.asc] https://deb.nodesource.com/node_20.x nodistro main" \
+        > /etc/apt/sources.list.d/nodesource.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends nodejs \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-# Instalamos uv
-RUN curl -LsSf https://astral.sh/uv/install.sh | sh
-ENV PATH="/root/.cargo/bin:$PATH"
+# Usuario sin privilegios: ni la TUI ni las tools necesitan root.
+RUN useradd --create-home --uid 1000 --shell /bin/bash appuser
 
-# Directorio de trabajo
 WORKDIR /app
+RUN chown appuser:appuser /app
 
-# Copiamos solo los archivos de dependencias para aprovechar el cache de Docker
-COPY pyproject.toml uv.lock ./
+# Cache de dependencias: solo pyproject/uv.lock antes de copiar el código.
+COPY --chown=appuser:appuser pyproject.toml uv.lock ./
+USER appuser
+RUN uv sync --frozen --no-dev --no-install-project
 
-# Instalamos dependencias con uv
-RUN uv sync --no-dev
+# Código de la aplicación y proyecto editable ya instalado.
+COPY --chown=appuser:appuser . .
+RUN uv sync --frozen --no-dev
 
-# Copiamos el resto del código
-COPY . .
+ENV PATH="/app/.venv/bin:$PATH"
 
-# Exponemos un puerto (por si luego usas la API)
+# Puerto reservado por si más adelante se expone una API.
 EXPOSE 8000
 
-# Comando por defecto: iniciar la TUI
-# Nota: La TUI necesita una terminal interactiva (-it) en docker run
-CMD ["uv", "run", "python", "-m", "app.main"]
+# La TUI necesita una terminal interactiva (`docker run -it`).
+CMD ["python", "-m", "app.main"]

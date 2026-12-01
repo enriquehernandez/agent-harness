@@ -165,9 +165,16 @@ uv run python -m app.main
 Si prefieres no instalar dependencias locales, puedes usar Docker:
 
 ```bash
+mkdir -p .harness
 docker compose build
 docker compose run --rm agent-harness
 ```
+
+La imagen corre como usuario sin privilegios (`appuser`, UID 1000) e incluye
+uv y Node.js 20 con versiones fijadas. Compose solo monta `mcp_config.json`
+(lectura) y `.harness/` (datos); **no** monta el repositorio completo para no
+pisar el `.venv` de la imagen. Necesitas un `.env` local y, si usas tools MCP,
+un `mcp_config.json`.
 
 ## 💻 Uso de la TUI
 

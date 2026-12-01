@@ -18,9 +18,6 @@ Sin tareas pendientes.
 ### P2.1 Sanear la suite de tests (seguimiento)
 - Quedan smoke tests sin assert explícito donde el contrato es “no lanza excepción”; revisar caso a caso si merece una aserción observable. Las definiciones duplicadas y las referencias a números de línea en los archivos señalados ya se limpiaron.
 
-### P2.3 Arreglar Docker y Compose
-- `Dockerfile` usa `curl | bash` sin pin y un PATH de `uv` incorrecto, corre como root; `.dockerignore` excluye `mcp_config.json`; `docker-compose.yml` monta el repo sin usuario no-root.
-
 ### P2.4 Logs y observabilidad seguros
 - `app/core/logger.py` y `app/core/harness/hooks.py` guardan payloads completos sin redactar claves; el collector no usa lock; el flujo A2A no llega al fichero. Redactar, sincronizar y limitar el tamaño de logs.
 

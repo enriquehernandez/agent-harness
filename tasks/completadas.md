@@ -2,6 +2,15 @@
 
 > Cada tarea registrada debe cumplir `tasks/DEFINITION_OF_DONE.md`: tests/cobertura, pasos de verificación en TUI documentados en `Prueba en TUI`, seguridad, documentación y puerta de commit. Los pasos de las entradas históricas quedan escritos para poder repetirlos; ejecutarlos o confirmarlos antes de proponer cualquier commit.
 
+## P2.3 Arreglar Docker y Compose
+
+- **Objetivo:** imagen reproducible y sin root, `.dockerignore` que no rompa la configuración MCP y Compose que no pise el venv de la imagen.
+- **Diseño elegido:** `Dockerfile` (renombrado desde `dockerfile` para funcionar en sistemas case-sensitive) copia uv `0.13.7` desde su imagen oficial, instala Node.js 20 con clave firmada (sin `curl | bash`), crea `appuser` (UID 1000), usa `uv sync --frozen --no-dev` en dos capas y arranca con `python -m app.main`. `.dockerignore` deja de excluir `mcp_config.json` y excluye `tests/`, `.github/` y artefactos. `docker-compose.yml` elimina `version`, corre como `1000:1000`, monta solo `mcp_config.json` (ro) y `.harness/`, y ya no monta el repo entero. README actualizado.
+- **Estado:** Completada.
+- **Tests:** `uv run tom test` → 799 passed, 100 % (3 tests nuevos de configuración Docker/Compose). `docker compose config` → OK.
+- **Prueba en TUI:** no ejecutada dentro de contenedor: el daemon de Docker no estaba levantado en la máquina, así que no se pudo hacer `docker compose build/run`. Validación estática con tests + `docker compose config`.
+- **DoD:** ✅ tests/cobertura · ⚠️ build de imagen no ejecutado (daemon apagado) · ✅ seguridad (usuario no-root, uv fijado, secretos fuera de la imagen) · ✅ docs/tareas · ⛔ pendiente de aprobación explícita para commit.
+
 ## P2.2 Integración en CI
 
 - **Objetivo:** separar tests de integración del flujo unitario por defecto y ejecutarlos en un job propio de CI.

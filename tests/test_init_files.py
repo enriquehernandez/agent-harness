@@ -80,6 +80,41 @@ def test_test_config_does_not_hide_failures():
     }
 
 
+def test_dockerfile_is_hardened():
+    """El Dockerfile fija uv, no usa curl|bash y corre sin privilegios."""
+    dockerfile = Path("Dockerfile")
+    assert dockerfile.exists()
+    text = dockerfile.read_text(encoding="utf-8")
+
+    assert "astral.sh/uv/install.sh" not in text
+    assert "COPY --from=ghcr.io/astral-sh/uv:" in text
+    assert "uv sync --frozen --no-dev" in text
+    assert "useradd" in text
+    assert "USER appuser" in text
+
+
+def test_dockerignore_keeps_mcp_config():
+    """.env sigue fuera de la imagen, pero mcp_config.json debe entrar."""
+    ignored = {
+        line.strip()
+        for line in Path(".dockerignore").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    }
+    assert ".env" in ignored
+    assert "mcp_config.json" not in ignored
+
+
+def test_compose_does_not_shadow_image_venv():
+    """Compose corre sin root y no monta el repo sobre el venv de la imagen."""
+    compose = Path("docker-compose.yml").read_text(encoding="utf-8")
+
+    assert not compose.lstrip().startswith("version:")
+    assert 'user: "1000:1000"' in compose
+    assert ".:/app" not in compose
+    assert "./mcp_config.json:/app/mcp_config.json:ro" in compose
+    assert "./.harness:/app/.harness" in compose
+
+
 def test_no_known_unused_imports():
     """Los imports señalados en la auditoría deben estar eliminados."""
     import ast

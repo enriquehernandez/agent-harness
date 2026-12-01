@@ -68,7 +68,7 @@ Todas estas rutas cuelgan de `DATA_DIR`, configurable en `.env`.
 El Harness guarda el historial completo de cada conversación en `DATA_DIR/sessions/` (`.harness/sessions/` por defecto)
 como archivos JSON. Al reiniciar la TUI, **carga automáticamente la última sesión**.
 
-Comandos: `/session list`, `/session load <id>`, `/session save`, `/session delete <id>`, `/session new`.
+Comandos: `/session list`, `/session load <id>` (sustituye el historial visible), `/session save`, `/session delete <id>` (si borras la activa, se crea otra para no resucitarla al salir) y `/session new`. Los IDs nuevos llevan microsegundos para que dos sesiones creadas en el mismo segundo no compartan archivo.
 
 ### 💰 Pricing y Costes
 

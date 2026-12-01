@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import pytest
 from unittest.mock import patch, AsyncMock, MagicMock
 from app.tui.app import AgentHarnessApp, FileAwareInput, run_tui
@@ -147,18 +148,29 @@ async def test_app_process_input_agent_error():
 
 @pytest.mark.asyncio
 async def test_app_toggle_debug():
-    """Cubre la apertura y cierre del panel de debug."""
+    """F1 y `/debug` comparten panel, `debug_mode` y nivel del logger."""
+    from app.core.logger import logger
+
+    previous_level = logger.level
     app = AgentHarnessApp()
-    with patch.object(app, "initialize_agent", new_callable=AsyncMock):
-        async with app.run_test() as pilot:
-            debug_panel = app.query_one("#debug-panel")
-            assert debug_panel.display is False
-            await pilot.press("f1")
-            await pilot.pause()
-            assert debug_panel.display is True
-            await pilot.press("f1")
-            await pilot.pause()
-            assert debug_panel.display is False
+    try:
+        with patch.object(app, "initialize_agent", new_callable=AsyncMock):
+            async with app.run_test() as pilot:
+                debug_panel = app.query_one("#debug-panel")
+                assert debug_panel.display is False
+                assert app.debug_mode is False
+                await pilot.press("f1")
+                await pilot.pause()
+                assert debug_panel.display is True
+                assert app.debug_mode is True
+                assert logger.level == logging.DEBUG
+                await pilot.press("f1")
+                await pilot.pause()
+                assert debug_panel.display is False
+                assert app.debug_mode is False
+                assert logger.level == logging.INFO
+    finally:
+        logger.setLevel(previous_level)
 
 
 @pytest.mark.asyncio

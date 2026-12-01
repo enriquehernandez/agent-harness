@@ -1,3 +1,4 @@
+import logging
 import os
 from textual_image.widget import HalfcellImage
 import asyncio
@@ -445,23 +446,22 @@ class AgentHarnessApp(App):
             await self._refresh_permission_bar()
 
     async def action_toggle_debug(self) -> None:
-        self.debug_mode = not self.debug_mode
+        await self.toggle_debug_panel(not self.debug_mode)
+
+    async def toggle_debug_panel(self, show: bool) -> None:
+        """Único camino para panel, `debug_mode` y nivel del logger.
+
+        Lo usan tanto F1 como `/debug`, de modo que el estado que muestra el
+        comando siempre coincide con lo que ve el usuario.
+        """
+        self.debug_mode = show
+        logger.setLevel(logging.DEBUG if show else logging.INFO)
         panel = self.query_one("#debug-panel")
-        if self.debug_mode:
-            panel.display = True
+        panel.display = show
+        if show:
             await self._refresh_debug_list()
             self.query_one("#debug-list", ListView).focus()
         else:
-            panel.display = False
-            self.query_one("#input-box", FileAwareInput).focus()
-
-    async def toggle_debug_panel(self, show: bool) -> None:
-        panel = self.query_one("#debug-panel")
-        if show:
-            panel.display = True
-            await self._refresh_debug_list()
-        else:
-            panel.display = False
             self.query_one("#input-box", FileAwareInput).focus()
 
     def clear_debug_events(self) -> None:

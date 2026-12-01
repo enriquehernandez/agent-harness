@@ -11,9 +11,6 @@ Sin tareas pendientes.
 
 ## P1 — Funcionales y estabilidad
 
-### P1.8 Consistencia de comandos TUI
-- `/provider` no actualiza pricing ni LLMs del crítico/A2A (`app/tui/commands.py`, `app/tui/app.py`); `/compact` no restaura la estrategia con `try/finally`; `/session load` no limpia el chat y `/session delete` resucita la sesión; F1 y `/debug` desincronizados.
-
 ### P1.9 MCP: sesión zombie y reintento no idempotente
 - `app/mcp/client.py` marca `self.session` antes de `initialize()` y vuelve a ejecutar la tool tras cualquier error, duplicando efectos. Cerrar el `exit_stack` en error y no reintentar escrituras.
 

@@ -230,5 +230,94 @@ async def test_mcp_client_connection_error_and_env(mock_session_class, mock_stdi
     client = MCPClient(command="test", args=[], env={"CUSTOM_ENV": "value"})
     assert client.server_params.env["CUSTOM_ENV"] == "value"
 
-    with pytest.raises(Exception, match="Connection failed"):
+    with patch("asyncio.sleep", new_callable=AsyncMock):
+        with pytest.raises(Exception, match="Connection failed"):
+            await client.connect()
+    assert client.session is None
+
+
+@pytest.mark.asyncio
+@patch("app.mcp.client.stdio_client")
+@patch("app.mcp.client.ClientSession")
+async def test_mcp_connect_clears_session_when_initialize_fails(
+        mock_session_class, mock_stdio_client):
+    """Un fallo en initialize no deja una sesión zombie publicada."""
+    mock_read, mock_write = MagicMock(), MagicMock()
+    mock_stdio_client.return_value.__aenter__ = AsyncMock(
+        return_value=(mock_read, mock_write))
+    mock_stdio_client.return_value.__aexit__ = AsyncMock()
+
+    mock_session = mock_session_class.return_value.__aenter__.return_value
+    mock_session.initialize = AsyncMock(side_effect=RuntimeError("boom"))
+    mock_session_class.return_value.__aexit__ = AsyncMock()
+
+    client = MCPClient(command="test", args=[])
+
+    with patch("asyncio.sleep", new_callable=AsyncMock):
+        with pytest.raises(RuntimeError, match="boom"):
+            await client.connect()
+
+    assert client.session is None
+
+    # El intento siguiente debe poder conectar, no quedar corto-circuitado.
+    mock_session.initialize = AsyncMock()
+    with patch("asyncio.sleep", new_callable=AsyncMock):
         await client.connect()
+    assert client.session is mock_session
+
+
+@pytest.mark.asyncio
+@patch("app.mcp.client.stdio_client")
+@patch("app.mcp.client.ClientSession")
+async def test_mcp_connect_ignores_cleanup_close_error(
+        mock_session_class, mock_stdio_client):
+    """Si cerrar el stack falla durante cleanup, no se enmascara el error real."""
+    from contextlib import AsyncExitStack
+
+    mock_read, mock_write = MagicMock(), MagicMock()
+    mock_stdio_client.return_value.__aenter__ = AsyncMock(
+        return_value=(mock_read, mock_write))
+    mock_stdio_client.return_value.__aexit__ = AsyncMock()
+
+    mock_session = mock_session_class.return_value.__aenter__.return_value
+    mock_session.initialize = AsyncMock(side_effect=RuntimeError("boom"))
+    mock_session_class.return_value.__aexit__ = AsyncMock()
+
+    client = MCPClient(command="test", args=[])
+
+    with patch.object(AsyncExitStack, "aclose",
+                      new_callable=AsyncMock,
+                      side_effect=Exception("close boom")), \
+            patch("asyncio.sleep", new_callable=AsyncMock):
+        with pytest.raises(RuntimeError, match="boom"):
+            await client.connect()
+
+    assert client.session is None
+
+
+@pytest.mark.asyncio
+async def test_mcp_register_tools_propagates_safety_hints():
+    """Las anotaciones MCP marcan qué tools se pueden reintentar."""
+    client = MCPClient(command="test", args=[])
+    client.session = AsyncMock()
+
+    readonly = MagicMock()
+    readonly.name = "get"
+    readonly.description = "lee"
+    readonly.input_schema = {"type": "object"}
+    readonly.annotations = MagicMock(read_only_hint=True, idempotent_hint=False)
+
+    writer = MagicMock()
+    writer.name = "create"
+    writer.description = "escribe"
+    writer.input_schema = {"type": "object"}
+    writer.annotations = MagicMock(read_only_hint=False, idempotent_hint=False)
+
+    client.session.list_tools = AsyncMock(
+        return_value=MagicMock(tools=[readonly, writer]))
+
+    registry = ToolRegistry()
+    await client.register_tools(registry, server_name="fs")
+
+    assert registry.get("mcp_fs_get").retry_safe is True
+    assert registry.get("mcp_fs_create").retry_safe is False

@@ -2,6 +2,15 @@
 
 > Cada tarea registrada debe cumplir `tasks/DEFINITION_OF_DONE.md`: tests/cobertura, pasos de verificación en TUI documentados en `Prueba en TUI`, seguridad, documentación y puerta de commit. Los pasos de las entradas históricas quedan escritos para poder repetirlos; ejecutarlos o confirmarlos antes de proponer cualquier commit.
 
+## P1.9 MCP: sesión zombie y reintento no idempotente
+
+- **Objetivo:** evitar sesiones MCP zombis cuando falla `initialize()` y no reintentar tools de escritura tras un error.
+- **Diseño elegido:** `_do_connect()` solo publica `self.session` tras `initialize()`; ante cualquier `BaseException` cierra el `exit_stack`, deja `session=None` y crea un stack limpio, de modo que `connect()` puede reintentar sin quedar corto-circuitado por una sesión zombie. `MCPToolProxy` recibe `read_only_hint`/`idempotent_hint` desde las anotaciones MCP; solo reintenta tras reconexión cuando la tool es read-only o idempotente, las tools de escritura o sin hints fallan sin reintento para no duplicar efectos.
+- **Estado:** Completada. Cambios en `app/mcp/client.py` y tests MCP; documentado en `docs/herramientas.md`.
+- **Tests:** TDD: tests nuevos de zombie/cleanup y no-reintento fallaron antes del código. `uv run tom test` → 805 passed, 100 %; `uv run tom test-integration` → 9 passed.
+- **Prueba en TUI:** smoke con `AgentHarnessApp().run_test()` (fake/memory, `DATA_DIR` temporal): la app arrancó y `/tools` respondió correctamente. Cambio de backend MCP cubierto principalmente por tests unitarios e integración.
+- **DoD:** ✅ tests/cobertura · ✅ TUI smoke · ✅ seguridad (sin reintentos de escrituras, sin sesión zombie) · ✅ docs · ⛔ pendiente de aprobación explícita para commit.
+
 ## P1.8 Consistencia de comandos TUI
 
 - **Objetivo:** que `/provider` actualice pricing y los LLMs del crítico, reviewer y A2A; que `/compact` restaure la estrategia aunque falle; que `/session load` limpie el chat y `/session delete` no resucite la sesión activa; que F1 y `/debug` compartan el mismo estado.

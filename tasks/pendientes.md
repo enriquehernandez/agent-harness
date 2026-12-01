@@ -11,8 +11,7 @@ Sin tareas pendientes.
 
 ## P1 — Funcionales y estabilidad
 
-### P1.9 MCP: sesión zombie y reintento no idempotente
-- `app/mcp/client.py` marca `self.session` antes de `initialize()` y vuelve a ejecutar la tool tras cualquier error, duplicando efectos. Cerrar el `exit_stack` en error y no reintentar escrituras.
+Sin tareas pendientes.
 
 ## P2 — Calidad, tests y tooling
 

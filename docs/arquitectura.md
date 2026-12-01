@@ -9,7 +9,7 @@
 - **Orquestación:** `AgentLoop` custom (ReAct) + **A2A** (Supervisor, Sequential, Parallel, Swarm)
 - **Observabilidad:** `langfuse` (generación `agent_stream` con usage y coste en `AgentLoop.stream()`).
 - **Testing:** `pytest`, `pytest-asyncio`, `pytest-cov` (100% de cobertura en el informe)
-- **Memoria:** SQLite con FTS5 (default), vectores (`sqlite-vec` + `fastembed`), archivos o en memoria.
+- **Memoria:** SQLite con FTS5 por tokens (default; exige todas las palabras, sin frase exacta), vectores (`sqlite-vec` + `fastembed`, con umbral `MAX_DISTANCE = 0.85`), archivos o en memoria. Todos los backends tratan `limit <= 0` como «sin resultados».
 - **Resiliencia:** `tenacity` para reintentos de MCP.
 
 ## Estructura de Carpetas

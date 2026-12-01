@@ -2,6 +2,15 @@
 
 > Cada tarea registrada debe cumplir `tasks/DEFINITION_OF_DONE.md`: tests/cobertura, pasos de verificación en TUI documentados en `Prueba en TUI`, seguridad, documentación y puerta de commit. Los pasos de las entradas históricas quedan escritos para poder repetirlos; ejecutarlos o confirmarlos antes de proponer cualquier commit.
 
+## P2.1 Sanear la suite de tests (duplicados y referencias de línea)
+
+- **Objetivo:** eliminar definiciones duplicadas y referencias frágiles a números de línea en la suite; revisar tests sin assert útil.
+- **Diseño elegido:** se eliminaron las definiciones duplicadas detectadas en `tests/core/test_context_compaction.py`, `tests/core/test_a2a.py`, `tests/tui/test_commands.py` y `tests/tui/test_app.py`, conservando la primera definición. Se limpiaron referencias a números de línea en docstrings/comentarios de los tres archivos señalados por la tarea. Se dejó como seguimiento los smoke tests cuyo contrato es “no lanza excepción” y no tienen una aserción observable clara.
+- **Estado:** Completada (parcial según alcance original; seguimiento en pendientes).
+- **Tests:** `uv run tom test` → 805 passed, 100 %.
+- **Prueba en TUI:** no aplica (cambio en tests); la suite TUI completa pasó dentro de `tom test`.
+- **DoD:** ✅ tests/cobertura · ✅ verificación por suite · ✅ seguridad (sin cambios de runtime) · ✅ docs/tareas · ⛔ pendiente de aprobación explícita para commit.
+
 ## P1.9 MCP: sesión zombie y reintento no idempotente
 
 - **Objetivo:** evitar sesiones MCP zombis cuando falla `initialize()` y no reintentar tools de escritura tras un error.

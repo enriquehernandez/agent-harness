@@ -192,45 +192,8 @@ def test_set_strategy():
 
 
 @pytest.mark.asyncio
-async def test_sliding_window_strategy():
-    from app.core.harness.compaction import SlidingWindowStrategy
-    from app.core.llm.providers.fake import FakeLLM
-
-    strategy = SlidingWindowStrategy(keep_last_n=2)
-    messages = [
-        {"role": "system", "content": "System"},
-        {"role": "user", "content": "Msg 1"},
-        {"role": "user", "content": "Msg 2"},
-        {"role": "user", "content": "Msg 3"},
-    ]
-
-    compacted = await strategy.compact(messages, FakeLLM())
-    assert len(compacted) == 3
-    assert compacted[-1]["content"] == "Msg 3"
-
-
-@pytest.mark.asyncio
-async def test_none_strategy():
-    from app.core.harness.compaction import NoneStrategy
-    from app.core.llm.providers.fake import FakeLLM
-
-    strategy = NoneStrategy()
-    messages = [{"role": "user", "content": "Hello"}]
-    compacted = await strategy.compact(messages, FakeLLM())
-    assert compacted == messages
-
-
-def test_set_strategy():
-    from app.core.harness.context import ContextManager
-    ctx = ContextManager()
-    assert ctx.set_strategy("sliding") == "Sliding Window"
-    assert ctx.set_strategy("none") == "None"
-    assert ctx.set_strategy("summarize") == "Summarization"
-
-
-@pytest.mark.asyncio
 async def test_compaction_no_system_msg():
-    """Cubre la rama donde no hay system prompt (línea 31, 37)."""
+    """Cubre la rama donde no hay system prompt."""
     from app.core.harness.compaction import SummarizationStrategy
     from app.core.llm.providers.fake import FakeLLM
 
@@ -250,7 +213,7 @@ async def test_compaction_no_system_msg():
 
 @pytest.mark.asyncio
 async def test_force_compact_verbose(fake_llm):
-    """Cubre la rama verbose de force_compact (línea 69)."""
+    """Cubre la rama verbose de force_compact."""
     from app.core.harness.context import ContextManager
     fake_llm._responses = [LLMResponse(content="[Forced Summary]")]
     ctx = ContextManager(system_prompt="System")
@@ -268,7 +231,7 @@ async def test_force_compact_verbose(fake_llm):
 
 @pytest.mark.asyncio
 async def test_estimate_tokens_and_clear():
-    """Cubre estimate_tokens y clear (líneas 83-85)."""
+    """Cubre estimate_tokens y clear."""
     from app.core.harness.context import ContextManager
     ctx = ContextManager(system_prompt="System")
     ctx.add_user("Hello world")
@@ -285,7 +248,7 @@ async def test_compaction_edge_cases(fake_llm):
     """Cubre las líneas 31, 37 y 69 de compaction.py."""
     from app.core.harness.compaction import SummarizationStrategy, SlidingWindowStrategy
 
-    # 1. Caso safe_split <= start_idx (línea 31)
+    # 1. Caso safe_split <= start_idx
     strategy = SummarizationStrategy(keep_last_n=10)  # Límite muy alto
     messages = [
         {"role": "system", "content": "System"},
@@ -294,7 +257,7 @@ async def test_compaction_edge_cases(fake_llm):
     result = await strategy.compact(messages, fake_llm)
     assert len(result) == 2  # No debe compactar
 
-    # 2. Caso no old_msgs (línea 37)
+    # 2. Caso no old_msgs
     strategy = SummarizationStrategy(keep_last_n=2)
     messages = [
         {"role": "system", "content": "System"},
@@ -308,7 +271,7 @@ async def test_compaction_edge_cases(fake_llm):
     result = await strategy.compact(messages, fake_llm)
     assert len(result) == 4  # Retorna early
 
-    # 3. Caso SlidingWindow sin suficientes mensajes (línea 69)
+    # 3. Caso SlidingWindow sin suficientes mensajes
     sliding = SlidingWindowStrategy(keep_last_n=5)
     messages = [
         {"role": "system", "content": "System"},
@@ -316,42 +279,6 @@ async def test_compaction_edge_cases(fake_llm):
     ]
     result = await sliding.compact(messages, fake_llm)
     assert len(result) == 2  # Retorna early
-
-
-@pytest.mark.asyncio
-async def test_compaction_edge_cases(fake_llm):
-    """Cubre las líneas 31, 37 y 69 de compaction.py."""
-    from app.core.harness.compaction import SummarizationStrategy, SlidingWindowStrategy
-
-    # 1. Caso safe_split <= start_idx (línea 31)
-    strategy = SummarizationStrategy(keep_last_n=10)
-    messages = [
-        {"role": "system", "content": "System"},
-        {"role": "user", "content": "A" * 100},
-    ]
-    result = await strategy.compact(messages, fake_llm)
-    assert len(result) == 2
-
-    # 2. Caso no old_msgs (línea 37)
-    strategy = SummarizationStrategy(keep_last_n=2)
-    messages = [
-        {"role": "system", "content": "System"},
-        {"role": "user", "content": "Msg 1"},
-        {"role": "user", "content": "Msg 2"},
-        {"role": "user", "content": "Msg 3"},
-    ]
-    strategy.keep_last_n = 4
-    result = await strategy.compact(messages, fake_llm)
-    assert len(result) == 4
-
-    # 3. Caso SlidingWindow sin suficientes mensajes (línea 69)
-    sliding = SlidingWindowStrategy(keep_last_n=5)
-    messages = [
-        {"role": "system", "content": "System"},
-        {"role": "user", "content": "Msg 1"},
-    ]
-    result = await sliding.compact(messages, fake_llm)
-    assert len(result) == 2
 
 
 @pytest.mark.asyncio

@@ -571,12 +571,6 @@ async def test_cmd_memory_invalid_subcommand(mock_app, ctx):
 
 
 @pytest.mark.asyncio
-async def test_cmd_memory_invalid_subcommand(mock_app, ctx):
-    assert await handle_command("/memory invalid", ctx, {}, None, mock_app) is True
-    assert "Uso:" in mock_app.write_to_chat.call_args[0][0]
-
-
-@pytest.mark.asyncio
 async def test_cmd_memory_migrate_no_store(mock_app, ctx):
     mock_app.memory_store = None
     assert await handle_command("/memory migrate sqlite", ctx, {}, None, mock_app) is True

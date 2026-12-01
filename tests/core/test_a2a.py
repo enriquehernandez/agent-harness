@@ -245,75 +245,6 @@ def test_strategies_without_permissions_file(
 
 
 @pytest.mark.asyncio
-async def test_supervisor_unknown_agent(mock_llm, mock_registry):
-    """Cubre el caso de agente no encontrado."""
-    from app.core.harness.permissions import PermissionGate
-    mock_llm.chat.return_value = LLMResponse(content="ghost_agent")
-    gate = PermissionGate(ask_user=None)
-    strategy = SupervisorStrategy(mock_llm, mock_registry, permissions=gate)
-
-    result = await strategy.execute("Tarea rara")
-    assert result.success is False
-    assert "ghost_agent" in result.error
-
-
-@pytest.mark.asyncio
-async def test_sequential_pipeline(mock_llm, mock_registry):
-    """Cubre la estrategia sequential."""
-    from app.core.harness.permissions import PermissionGate
-    from app.core.harness.a2a.strategies.sequential import SequentialStrategy
-
-    gate = PermissionGate(ask_user=None)
-    strategy = SequentialStrategy(
-        mock_llm, mock_registry, permissions=gate, sequence=["analyst", "writer"])
-
-    with patch("app.core.harness.a2a.strategies.sequential.AgentLoop") as MockLoop:
-        mock_instance = MagicMock()
-        mock_instance.run = AsyncMock(side_effect=[
-            MagicMock(final_answer="Análisis del código"),
-            MagicMock(final_answer="Documentación generada")
-        ])
-        MockLoop.return_value = mock_instance
-
-        result = await strategy.execute("Analiza y documenta")
-
-        assert result.success is True
-        assert "Análisis del código" in result.content
-        assert "Documentación generada" in result.content
-        assert mock_instance.run.call_count == 2
-
-
-@pytest.mark.asyncio
-async def test_orchestrator_unknown_strategy(mock_llm, mock_registry):
-    """Cubre estrategia desconocida en el OrchestratorTool."""
-    from app.core.harness.a2a.orchestrator import OrchestratorTool
-    from unittest.mock import patch
-
-    with patch("app.core.config.settings.A2A_STRATEGY", "inventada"):
-        tool = OrchestratorTool(mock_llm, mock_registry, permissions=None)
-        result = await tool.run("tarea")
-
-        assert result.success is False
-        assert "desconocida" in result.error
-
-
-@pytest.mark.asyncio
-async def test_orchestrator_exception(mock_llm, mock_registry):
-    """Cubre el except del OrchestratorTool."""
-    from app.core.harness.a2a.orchestrator import OrchestratorTool
-    from unittest.mock import patch
-
-    with patch("app.core.config.settings.A2A_STRATEGY", "supervisor"):
-        with patch("app.core.harness.a2a.orchestrator.SupervisorStrategy") as MockStrategy:
-            MockStrategy.side_effect = Exception("Fallo simulado")
-            tool = OrchestratorTool(mock_llm, mock_registry, permissions=None)
-            result = await tool.run("tarea")
-
-            assert result.success is False
-            assert "Fallo simulado" in result.error
-
-
-@pytest.mark.asyncio
 async def test_orchestrator_exception(mock_llm, mock_registry):
     """Cubre el except del OrchestratorTool."""
     from app.core.harness.a2a.orchestrator import OrchestratorTool
@@ -394,7 +325,7 @@ async def test_supervisor_fork_mode(mock_llm, mock_registry):
 
 @pytest.mark.asyncio
 async def test_orchestrator_sequential_strategy(mock_llm, mock_registry):
-    """Cubre la rama 'sequential' del OrchestratorTool (líneas 41-43)."""
+    """Cubre la rama 'sequential' del OrchestratorTool."""
     from app.core.harness.a2a.orchestrator import OrchestratorTool
     from unittest.mock import patch
 
@@ -673,36 +604,6 @@ async def test_supervisor_uses_agent_specific_model(mock_llm, mock_registry):
 
 
 @pytest.mark.asyncio
-async def test_orchestrator_unknown_strategy(mock_llm, mock_registry):
-    """Cubre la rama de estrategia desconocida en OrchestratorTool."""
-    from app.core.harness.a2a.orchestrator import OrchestratorTool
-    from unittest.mock import patch
-
-    with patch("app.core.config.settings.A2A_STRATEGY", "inventada"):
-        tool = OrchestratorTool(mock_llm, mock_registry, permissions=None)
-        result = await tool.run("tarea")
-
-        assert result.success is False
-        assert "desconocida" in result.error
-
-
-@pytest.mark.asyncio
-async def test_orchestrator_exception(mock_llm, mock_registry):
-    """Cubre el except del OrchestratorTool."""
-    from app.core.harness.a2a.orchestrator import OrchestratorTool
-    from unittest.mock import patch
-
-    with patch("app.core.config.settings.A2A_STRATEGY", "supervisor"):
-        with patch("app.core.harness.a2a.orchestrator.SupervisorStrategy") as MockStrategy:
-            MockStrategy.side_effect = Exception("Fallo simulado")
-            tool = OrchestratorTool(mock_llm, mock_registry, permissions=None)
-            result = await tool.run("tarea")
-
-            assert result.success is False
-            assert "Fallo simulado" in result.error
-
-
-@pytest.mark.asyncio
 async def test_supervisor_agent_not_found(mock_llm, mock_registry):
     """Cubre el logger.warning cuando el supervisor no encuentra agente."""
     from app.core.harness.permissions import PermissionGate
@@ -716,42 +617,6 @@ async def test_supervisor_agent_not_found(mock_llm, mock_registry):
 
     assert result.success is False
     assert "ghost_agent" in result.error
-
-
-@pytest.mark.asyncio
-async def test_sequential_agent_not_found(mock_llm, mock_registry):
-    """Cubre el logger.warning cuando sequential no encuentra agente."""
-    from app.core.harness.permissions import PermissionGate
-    from app.core.harness.a2a.strategies.sequential import SequentialStrategy
-
-    gate = PermissionGate(ask_user=None)
-    strategy = SequentialStrategy(
-        mock_llm, mock_registry, permissions=gate, sequence=["ghost_agent"]
-    )
-
-    result = await strategy.execute("Tarea")
-
-    # Si no hay agentes válidos, devuelve éxito con contenido vacío
-    assert result.success is True
-    assert result.content == ""
-
-
-@pytest.mark.asyncio
-async def test_parallel_no_valid_agents(mock_llm, mock_registry):
-    """Cubre el caso de parallel sin agentes válidos."""
-    from app.core.harness.permissions import PermissionGate
-    from app.core.harness.a2a.strategies.parallel import ParallelStrategy
-
-    gate = PermissionGate(ask_user=None)
-    strategy = ParallelStrategy(
-        mock_llm, mock_registry, permissions=gate, agents_to_run=[
-            "ghost_agent"]
-    )
-
-    result = await strategy.execute("Tarea")
-
-    assert result.success is False
-    assert "Ningún agente válido" in result.error
 
 
 @pytest.mark.asyncio
@@ -793,32 +658,6 @@ async def test_swarm_agent_not_found(mock_llm, mock_registry):
 
     assert result.success is True
     assert "Límite de 5 saltos" in result.content or result.content == ""
-
-
-@pytest.mark.asyncio
-async def test_swarm_max_hops(mock_llm, mock_registry):
-    """Cubre el límite de saltos del swarm."""
-    from app.core.harness.permissions import PermissionGate
-    from app.core.harness.a2a.strategies.swarm import SwarmStrategy
-    from unittest.mock import patch
-
-    gate = PermissionGate(ask_user=None)
-    strategy = SwarmStrategy(
-        mock_llm, mock_registry, permissions=gate, start_agent="analyst"
-    )
-
-    with patch("app.core.harness.a2a.strategies.swarm.AgentLoop") as MockLoop:
-        mock_instance = MagicMock()
-        # Siempre hace handoff (simulando un bucle)
-        mock_instance.run = AsyncMock(return_value=MagicMock(
-            final_answer="HANDOFF: analyst\nSigo"
-        ))
-        MockLoop.return_value = mock_instance
-
-        result = await strategy.execute("Tarea")
-
-        assert result.success is True
-        assert "Límite de 5 saltos" in result.content
 
 
 @pytest.mark.asyncio

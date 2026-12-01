@@ -609,9 +609,13 @@ async def test_app_handle_file_paste_all_image_formats(tmp_path):
 @pytest.mark.asyncio
 async def test_app_on_input_submitted_with_images():
     """Cubre el envío de mensajes con imágenes adjuntas."""
+    from app.core.harness.permissions import PermissionBroker
+
     app = AgentHarnessApp()
     with patch.object(app, "initialize_agent", new_callable=AsyncMock):
         async with app.run_test() as pilot:
+            app.ctx = ContextManager(system_prompt="System")
+            app.permission_broker = PermissionBroker()
             app.attached_images = ["data:image/png;base64,fake_base64"]
             mock_event = MagicMock()
             mock_event.value = "¿Qué ves?"
@@ -645,39 +649,6 @@ async def test_app_write_to_chat_exception():
             with patch.object(app, "query_one", side_effect=Exception("Error visual")):
                 await app.write_to_chat("Test", type="agent")
                 # No debe lanzar excepción (el except la atrapa)
-
-
-@pytest.mark.asyncio
-async def test_app_on_input_submitted_with_images():
-    """Cubre el envío de mensajes con imágenes adjuntas."""
-    app = AgentHarnessApp()
-    with patch.object(app, "initialize_agent", new_callable=AsyncMock):
-        async with app.run_test() as pilot:
-            # 🔥 Inyectamos un ContextManager real para que add_user_with_image funcione
-            from app.core.harness.context import ContextManager
-            app.ctx = ContextManager(system_prompt="System")
-
-            app.attached_images = ["data:image/png;base64,fake_base64"]
-            mock_event = MagicMock()
-            mock_event.value = "¿Qué ves?"
-            mock_event.input = MagicMock()
-
-            # Mockeamos el agent_loop para que el stream funcione
-            app.agent_loop = MagicMock()
-
-            async def mock_stream(*args, **kwargs):
-                yield "Es una imagen"
-            app.agent_loop.stream = mock_stream
-
-            await app.on_input_submitted(mock_event)
-            await pilot.pause()
-
-            # Verificamos que se limpió la lista de imágenes
-            assert len(app.attached_images) == 0
-            # Verificamos que se añadió el mensaje multimodal al contexto
-            last_msg = app.ctx.messages[-1]
-            assert last_msg["role"] == "user"
-            assert any(m["type"] == "image_url" for m in last_msg["content"])
 
 
 @pytest.mark.asyncio
@@ -751,35 +722,6 @@ async def test_write_to_chat_markdown():
             await pilot.pause()
             # Verificamos que se creó el widget
             assert len(app.query_one("#chat-scroll").children) > 0
-
-
-@pytest.mark.asyncio
-async def test_app_on_input_submitted_with_images():
-    """Cubre las líneas 604-624: envío de imágenes."""
-    app = AgentHarnessApp()
-    with patch.object(app, "initialize_agent", new_callable=AsyncMock):
-        async with app.run_test() as pilot:
-            # Inyectamos contexto real
-            from app.core.harness.context import ContextManager
-            app.ctx = ContextManager(system_prompt="System")
-
-            app.attached_images = ["data:image/png;base64,fake"]
-            mock_event = MagicMock()
-            mock_event.value = "¿Qué ves?"
-            mock_event.input = MagicMock()
-
-            # Mockeamos el stream
-            app.agent_loop = MagicMock()
-
-            async def mock_stream(*args, **kwargs):
-                yield "Es una imagen"
-            app.agent_loop.stream = mock_stream
-
-            await app.on_input_submitted(mock_event)
-            await pilot.pause()
-
-            # Verificamos que se procesó
-            assert len(app.attached_images) == 0
 
 
 @pytest.mark.asyncio
@@ -1134,7 +1076,7 @@ async def test_system_prompt_does_not_claim_docs_are_injected():
 
 @pytest.mark.asyncio
 async def test_app_handle_file_paste_exception(tmp_path):
-    """Cubre el except de handle_file_paste (líneas 558-560)."""
+    """Cubre el except de handle_file_paste."""
     app = AgentHarnessApp()
     fake_img = tmp_path / "test.png"
     fake_img.write_text("fake image")
@@ -1165,7 +1107,7 @@ async def test_app_handle_file_paste_exception(tmp_path):
 
 @pytest.mark.asyncio
 async def test_app_refresh_debug_list_no_agent_flow():
-    """Cubre el caso de agent_flow vacío en _refresh_debug_list (línea 721)."""
+    """Cubre el caso de agent_flow vacío en _refresh_debug_list."""
     app = AgentHarnessApp()
     with patch.object(app, "initialize_agent", new_callable=AsyncMock):
         async with app.run_test() as pilot:
@@ -1177,15 +1119,6 @@ async def test_app_refresh_debug_list_no_agent_flow():
             # Debe mostrar "No hay actividad de agentes aún."
 
 
-@pytest.mark.asyncio
-async def test_app_write_to_chat_exception():
-    """Cubre el except de write_to_chat (línea 827)."""
-    app = AgentHarnessApp()
-    with patch.object(app, "initialize_agent", new_callable=AsyncMock):
-        async with app.run_test() as pilot:
-            # Forzamos un error en query_one
-            with patch.object(app, "query_one", side_effect=Exception("Error visual")):
-                await app.write_to_chat("Test", type="agent")
                 # No debe lanzar excepción
 
 

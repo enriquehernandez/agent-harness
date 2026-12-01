@@ -607,7 +607,6 @@ class AgentHarnessApp(App):
             stream_gen = self.agent_loop.stream(
                 user_input,
                 context=self.ctx,
-                verbose=getattr(self, 'verbose_mode', False),
                 timeout_seconds=settings.LLM_STREAM_TIMEOUT
             )
             await self.stream_to_chat(stream_gen)
@@ -758,8 +757,9 @@ class AgentHarnessApp(App):
             self.attached_images = []
             self.update_attachments_bar()
             try:
-                stream_gen = self.agent_loop.stream("", context=self.ctx, verbose=getattr(
-                    self, 'verbose_mode', False), timeout_seconds=settings.LLM_STREAM_TIMEOUT)
+                stream_gen = self.agent_loop.stream(
+                    "", context=self.ctx,
+                    timeout_seconds=settings.LLM_STREAM_TIMEOUT)
                 await self.stream_to_chat(stream_gen)
                 self.update_dashboard("Listo")
             except Exception as e:

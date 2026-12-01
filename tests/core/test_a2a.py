@@ -205,12 +205,12 @@ async def test_orchestrator_unknown_strategy(mock_llm, mock_registry):
 
 
 @pytest.mark.asyncio
-async def test_supervisor_reads_persisted_permissions(tmp_path, monkeypatch, mock_llm, mock_registry):
-    """Verifica que el subagente lee los permisos persistidos."""
+async def test_supervisor_child_gate_reads_persisted_permissions(
+        tmp_path, monkeypatch, mock_llm, mock_registry):
+    """El gate del subagente respeta los permisos persistidos."""
     from app.core.harness.a2a.strategies.supervisor import SupervisorStrategy
     from app.core.harness.permissions import PermissionGate
 
-    # 🔥 Cambiamos al directorio temporal y creamos el archivo en la ruta que espera settings
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".harness").mkdir()
     (tmp_path / ".harness" / "permissions.json").write_text(
@@ -219,9 +219,9 @@ async def test_supervisor_reads_persisted_permissions(tmp_path, monkeypatch, moc
     gate = PermissionGate(ask_user=None)
     strategy = SupervisorStrategy(mock_llm, mock_registry, permissions=gate)
 
-    # Verificamos que el método _load_persisted_permissions lee el archivo
-    persisted = strategy._load_persisted_permissions()
-    assert "read_text_file:test.txt" in persisted
+    child = strategy._child_gate()
+
+    assert "read_text_file:test.txt" in child.session_allowed
 
 
 @pytest.mark.parametrize(
@@ -241,7 +241,7 @@ def test_strategies_without_permissions_file(
     monkeypatch.chdir(tmp_path)  # no existe .harness/permissions.json
     gate = PermissionGate(ask_user=None)
     strategy = strategy_cls(mock_llm, mock_registry, permissions=gate, **kwargs)
-    assert strategy._load_persisted_permissions() == set()
+    assert strategy._child_gate().session_allowed == set()
 
 
 @pytest.mark.asyncio
@@ -804,4 +804,4 @@ def test_a2a_ignores_corrupt_persisted_permissions(tmp_path):
 
     with patch("app.core.config.Settings.permissions_file",
                new_callable=PropertyMock, return_value=perm_file):
-        assert strategy._load_persisted_permissions() == set()
+        assert strategy._child_gate().session_allowed == set()

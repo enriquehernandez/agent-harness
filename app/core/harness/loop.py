@@ -129,7 +129,6 @@ class AgentLoop:
         self,
         user_input: str,
         context: ContextManager | None = None,
-        verbose: bool = False,
     ) -> LoopResult:
         ctx = context or ContextManager()
         await emit_hook(HookEvent(
@@ -141,7 +140,7 @@ class AgentLoop:
         reflection_attempts = 0
 
         for step in range(1, self.max_iterations + 1):
-            await ctx.maybe_compact(self.llm, verbose=verbose)
+            await ctx.maybe_compact(self.llm)
             self._inject_hook_context(ctx)
             response: LLMResponse = await self.llm.chat(
                 messages=ctx.get_messages(),
@@ -201,7 +200,6 @@ class AgentLoop:
         self,
         user_input: str,
         context: ContextManager | None = None,
-        verbose: bool = False,
         timeout_seconds: float | None = None,
     ):
         timeout = timeout_seconds if timeout_seconds is not None else settings.LLM_STREAM_TIMEOUT
@@ -230,7 +228,7 @@ class AgentLoop:
 
         try:
             for step in range(1, self.max_iterations + 1):
-                await ctx.maybe_compact(self.llm, verbose=verbose)
+                await ctx.maybe_compact(self.llm)
                 self._inject_hook_context(ctx)
 
                 full_content = ""

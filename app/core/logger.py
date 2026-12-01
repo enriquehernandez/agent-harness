@@ -136,8 +136,6 @@ logger.setLevel(settings.LOG_LEVEL)
 logger.propagate = False  # 🔥 Evita que se propague al root logger (y a stderr)
 
 # 1. File handler (always saves everything)
-log_file = settings.log_file  # 🔥 Ruta diaria centralizada
-
 file_handler = DailyFileHandler(settings.logs_dir)
 file_handler.setFormatter(logging.Formatter(
     '[%(asctime)s] [%(levelname)s] %(message)s', datefmt='%H:%M:%S'))
@@ -242,13 +240,6 @@ class DebugEventCollector(logging.Handler):
 # Global collector instance
 debug_collector = DebugEventCollector()
 logger.addHandler(debug_collector)
-
-
-# # Handler para stdout (útil para scripts)
-# stream_handler = logging.StreamHandler()
-# stream_handler.setFormatter(logging.Formatter(
-#     '[%(asctime)s] [%(levelname)s] %(message)s', datefmt='%H:%M:%S'))
-# logger.addHandler(stream_handler)
 
 
 def get_debug_events():

@@ -74,7 +74,8 @@ Comandos: `/session list`, `/session load <id>` (sustituye el historial visible)
 
 El coste se calcula por llamada y se acumula en la sesión. Comandos:
 
-- `/cost`: Muestra el coste real de entrada y salida de la última llamada (desglose del catálogo, no una regla de tres) y el total acumulado.
+- `/cost`: Muestra el coste real de entrada y salida del último turno (desglose del catálogo, no una regla de tres) y el total acumulado. El consumo suma todas las llamadas del turno, porque cada paso con tools reenvía el contexto.
+- `/tokens`: Separa el contexto real enviado en la última llamada (incluye tools y system prompt) del consumo acumulado del turno; si aún no hay datos del proveedor, usa la estimación local.
 - `pricing_config.json`: Define qué fuente usa cada proveedor (API para OpenRouter, JSON para OpenAI/Groq).
 - `pricing.json`: Precios manuales para proveedores sin API pública.
 - `PRICING_CACHE_TTL_DAYS`: Días que dura la caché de precios (por defecto 1).
@@ -193,8 +194,8 @@ Comandos disponibles:
   /tools                 Lista las herramientas disponibles en el Registry
   /subagents             Lista los subagentes registrados
   /skills                Lista tools, subagentes y skills instaladas
-  /tokens                Muestra el uso estimado de tokens
-  /cost                  Muestra el coste real (USD) de la última llamada
+  /tokens                Muestra el contexto real y el consumo del último turno
+  /cost                  Muestra el coste real (USD) del último turno
   /compact [estrategia]  Fuerza la compactación (sliding/summarize/none)
   /verbose [on/off]      Muestra/oculta los detalles de la compactación
   /clear                 Limpia el historial de conversación
@@ -205,7 +206,7 @@ Comandos disponibles:
   /memory [clear/migrate [backend]]      Gestiona la memoria persistente
   /session [list/load/delete/save/new]   Gestiona las sesiones guardadas
   /doctor                🩺 Diagnóstico del estado del sistema
-  /trace                 📊 Muestra el uso real de tokens de la última llamada
+  /trace                 📊 Muestra el uso real de tokens del último turno
   /quit                  Sale del programa (alias: /exit)
 
   Códigos de respuesta (solo la pregunta siguiente):

@@ -766,6 +766,9 @@ async def test_app_stream_to_chat_records_cost_breakdown():
                     "cost_usd": 0.0075,
                     "cost_breakdown": {
                         "input_cost": 0.0025, "output_cost": 0.005},
+                    "last_call_usage": {
+                        "prompt_tokens": 1000, "completion_tokens": 500,
+                        "total_tokens": 1500},
                 })
 
             await app.stream_to_chat(mock_stream())
@@ -774,6 +777,7 @@ async def test_app_stream_to_chat_records_cost_breakdown():
     assert app.total_cost == 0.0075
     assert app.last_cost_breakdown == {
         "input_cost": 0.0025, "output_cost": 0.005}
+    assert app.last_call_usage["prompt_tokens"] == 1000
 
 
 @pytest.mark.asyncio

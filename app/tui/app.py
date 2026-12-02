@@ -101,6 +101,7 @@ class AgentHarnessApp(App):
         self.session_manager = SessionManager()
         self.total_cost = 0.0
         self.last_cost_breakdown = {}
+        self.last_call_usage = {}
 
     def compose(self) -> ComposeResult:
         with Center(id="header-container"):
@@ -682,6 +683,8 @@ class AgentHarnessApp(App):
                     self.last_usage = final_result.get("usage_total", {})
                     self.last_cost_breakdown = (
                         final_result.get("cost_breakdown") or {})
+                    self.last_call_usage = (
+                        final_result.get("last_call_usage") or {})
 
                     if self.agent_loop and self.agent_loop.llm:
                         self.last_model = getattr(

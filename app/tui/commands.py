@@ -90,8 +90,8 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
             "| `/skills` | Lista todas las habilidades (tools + subagents) |\n"
             "| `/hooks [reload]` | Lista los hooks activos y sus errores; `reload` recarga la config |\n"
             "| `/reload [skills/permissions/tools]` | Recarga `skills`, `permissions` o `tools` |\n"
-            "| `/tokens` | Muestra el uso estimado de tokens |\n"
-            "| `/cost` | 💰 Muestra el coste real (USD) de la última llamada |\n"
+            "| `/tokens` | Muestra el contexto real y el consumo del último turno |\n"
+            "| `/cost` | 💰 Muestra el coste real (USD) del último turno |\n"
             "| `/compact [estrategia]` | Fuerza la compactación (sliding/summarize/none) |\n"
             "| `/verbose [on/off]` | Muestra/oculta los detalles de la compactación |\n"
             "| `/clear` | Limpia el historial de conversación |\n"
@@ -102,7 +102,7 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
             "| `/memory [clear/migrate]` | Gestiona la memoria persistente |\n"
             "| `/session [list/load/delete/save/new]` | Gestiona las sesiones guardadas |\n"
             "| `/doctor` | 🩺 Diagnóstico del estado del sistema |\n"
-            "| `/trace` | 📊 Muestra el uso de tokens real de la última llamada |\n"
+            "| `/trace` | 📊 Muestra el uso real de tokens del último turno |\n"
             "| `/quit` | Sale del programa |\n"
             "\n### 🎮 Códigos de respuesta (un solo uso)\n\n"
             "| Código | Efecto |\n"
@@ -250,7 +250,7 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
             "cached_tokens", 0) if isinstance(usage.get("prompt_tokens_details"), dict) else 0
         total = usage.get("total_tokens", 0)
 
-        txt = f"### 📊 Traza de la Última Llamada\n\n"
+        txt = f"### 📊 Traza del Último Turno\n\n"
         txt += f"**Modelo:** `{model}`\n\n"
         txt += "| Métrica | Tokens |\n"
         txt += "| :--- | :--- |\n"
@@ -297,7 +297,7 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
             input_cost = cost * (prompt / total) if total else 0.0
             output_cost = cost * (completion / total) if total else 0.0
 
-        txt = f"### 💰 Coste de la Última Llamada\n\n"
+        txt = f"### 💰 Coste del Último Turno\n\n"
         txt += f"**Modelo:** `{model}`\n\n"
 
         if not is_known_model:
@@ -311,6 +311,8 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
         txt += f"| **Total** | `{total}` | **`${cost:.6f}`** |\n"
 
         txt += f"\n**Coste acumulado de la sesión:** `${total_cost:.6f}`\n"
+        txt += ("*El consumo acumula todas las llamadas del turno: cada paso "
+                "con tools reenvía el contexto.*\n")
 
         if is_known_model and cost == 0.0:
             txt += "✨ *Este modelo es **gratuito** en el proveedor actual.*\n"
@@ -477,16 +479,35 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
         return True
 
     elif cmd == "/tokens":
-        tokens = ctx.estimate_tokens()
-        limit = llm.max_context_window
-        percentage = (tokens / limit) * 100
-        await app.write_to_chat(
-            f"**Uso de Tokens:**\n"
-            f"- Actuales: `{tokens}`\n"
-            f"- Límite: `{limit}`\n"
-            f"- Porcentaje: `{percentage:.1f}%`",
-            type="agent"
-        )
+        estimate = ctx.estimate_tokens()
+        limit = llm.max_context_window or 0
+        last_call = getattr(app, "last_call_usage", None)
+        if isinstance(last_call, dict) and last_call.get("prompt_tokens"):
+            tokens = last_call["prompt_tokens"]
+            context_label = "Contexto de la última llamada (real)"
+        else:
+            tokens = estimate
+            context_label = "Contexto actual (estimado)"
+        percentage = (tokens / limit) * 100 if limit else 0.0
+
+        lines = [
+            "**Uso de Tokens:**",
+            "",
+            f"**{context_label}:** `{tokens}` / `{limit}` "
+            f"(`{percentage:.1f}%`)",
+        ]
+
+        usage = getattr(app, "last_usage", None)
+        if isinstance(usage, dict) and usage:
+            lines += [
+                "",
+                "**Consumo del último turno (acumulado):**",
+                f"- Entrada: `{usage.get('prompt_tokens', 0)}`",
+                f"- Salida: `{usage.get('completion_tokens', 0)}`",
+                f"- Total: `{usage.get('total_tokens', 0)}`",
+            ]
+
+        await app.write_to_chat("\n".join(lines), type="agent")
         return True
 
     elif cmd == "/clear":

@@ -445,8 +445,30 @@ async def test_loop_stream_result_and_langfuse_share_cost_breakdown(
     assert result["cost_usd"] == 0.0075
     assert result["cost_breakdown"] == {
         "input_cost": 0.0025, "output_cost": 0.005}
+    assert result["last_call_usage"]["prompt_tokens"] == 1000
     assert generation.update.call_args.kwargs["cost_details"] == {
         "input": 0.0025, "output": 0.005, "total": 0.0075}
+
+
+@pytest.mark.asyncio
+async def test_loop_run_exposes_breakdown_and_last_call_usage(
+        fake_llm, basic_registry):
+    """El resultado headless separa consumo del turno y de la última llamada."""
+    fake_llm._responses = [LLMResponse(
+        content="Listo",
+        usage={"prompt_tokens": 300, "completion_tokens": 20,
+               "total_tokens": 320},
+    )]
+    loop = AgentLoop(llm=fake_llm, tools=basic_registry)
+    loop.pricing.get_cost_pricing = AsyncMock(
+        return_value={"input_cost": 0.001, "output_cost": 0.002})
+
+    result = await loop.run("Hola", context=ContextManager())
+
+    assert result.cost_usd == 0.003
+    assert result.cost_breakdown == {
+        "input_cost": 0.001, "output_cost": 0.002}
+    assert result.last_call_usage["prompt_tokens"] == 300
 
 
 def test_langfuse_update_publishes_actual_cost_breakdown():

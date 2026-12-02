@@ -2,6 +2,15 @@
 
 > Cada tarea registrada debe cumplir `tasks/DEFINITION_OF_DONE.md`: tests/cobertura, pasos de verificación en TUI documentados en `Prueba en TUI`, seguridad, documentación y puerta de commit. Los pasos de las entradas históricas quedan escritos para poder repetirlos; ejecutarlos o confirmarlos antes de proponer cualquier commit.
 
+## P2.6 Alinear `/tokens` con `/cost`
+
+- **Objetivo:** que `/tokens` y `/cost` no muestren cifras que parezcan contradictorias: el primero estimaba solo el texto de los mensajes y el segundo acumulaba el consumo real de todas las llamadas del turno.
+- **Diseño elegido:** `AgentLoop` conserva `last_call_usage` (el `usage` de la última llamada, sin acumular) y lo publica en el evento `result` y en `LoopResult`, junto a `cost_breakdown`. La TUI lo guarda y `/tokens` muestra el contexto real de la última llamada (`prompt_tokens`, que incluye tools y system prompt) frente al límite, más el consumo acumulado del turno (entrada/salida/total). Si aún no hay datos del proveedor, cae en `ContextManager.estimate_tokens()` y lo etiqueta como estimación. `/cost` pasa a llamarse «Coste del Último Turno» y avisa de que el consumo acumula todas las llamadas del turno; `/trace` se alinea con el mismo nombre. README, `docs/herramientas.md` y PRODUCT_BLUEPRINT actualizados.
+- **Estado:** Completada.
+- **Tests:** regresiones escritas antes del código en `tests/core/test_agent_loop.py` (desglose y `last_call_usage` en `run()`/`stream()`), `tests/tui/test_app.py` (la TUI guarda el dato) y `tests/tui/test_commands.py` (`/tokens` real, fallback estimado y nuevos títulos de `/cost`/`/trace`). `uv run tom test` → **832 passed, 100 %**; `uv run tom test-integration` → **9 passed**.
+- **Prueba en TUI:** `AgentHarnessApp().run_test()` con `LLM_PROVIDER=fake`, `MEMORY_BACKEND=memory` y `DATA_DIR` temporal; un turno con `usage` 10118/379/10497 dejó `/tokens` con «Contexto de la última llamada (real): 10118» y total `10497`, `/cost` con las mismas filas de entrada/salida/total y el aviso de acumulación, y `/trace` con el título del último turno.
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI smoke · ✅ seguridad (sin secretos ni cambios de permisos) · ✅ docs/PRODUCT_BLUEPRINT · ⛔ pendiente de aprobación explícita para commit.
+
 ## P2.5 Deuda técnica diversa
 
 - **Objetivo:** limpiar código muerto/duplicado, repartir el coste real de entrada/salida, buscar por tokens en FTS5, aplicar un umbral de distancia al backend vectorial, respetar `limit<=0` en memoria y tratar `*` como glob en los matchers de hooks.

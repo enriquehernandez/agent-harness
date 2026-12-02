@@ -37,6 +37,8 @@ class LoopResult:
     tools_used: list[str] = field(default_factory=list)
     usage_total: dict[str, int] = field(default_factory=dict)
     cost_usd: float = 0.0
+    cost_breakdown: dict[str, float] = field(default_factory=dict)
+    last_call_usage: dict[str, int] = field(default_factory=dict)
 
 
 class AgentLoop:
@@ -137,6 +139,7 @@ class AgentLoop:
 
         tools_used: list[str] = []
         usage_total: dict[str, int] = {}
+        last_call_usage: dict[str, int] = {}
         reflection_attempts = 0
 
         for step in range(1, self.max_iterations + 1):
@@ -146,6 +149,8 @@ class AgentLoop:
                 messages=ctx.get_messages(),
                 tools=self.tools.all_schemas() or None,
             )
+            if response.usage:
+                last_call_usage = dict(response.usage)
             self._accumulate_usage(usage_total, response.usage)
 
             if not response.tool_calls:
@@ -170,13 +175,16 @@ class AgentLoop:
                     continue
                 self._finish_hook_context(ctx)
                 ctx.add_assistant(final)
-                cost = await self._calculate_total_cost(usage_total)
+                breakdown = await self._calculate_cost(usage_total)
+                cost = breakdown["input_cost"] + breakdown["output_cost"]
                 return LoopResult(
                     final_answer=final,
                     steps=step,
                     tools_used=tools_used,
                     usage_total=usage_total,
                     cost_usd=cost,
+                    cost_breakdown=breakdown,
+                    last_call_usage=last_call_usage,
                 )
 
             ctx.add_assistant(response.content, response.tool_calls)
@@ -187,13 +195,16 @@ class AgentLoop:
 
         await self._emit_stop_with_feedback(ctx)
         self._finish_hook_context(ctx)
-        cost = await self._calculate_total_cost(usage_total)
+        breakdown = await self._calculate_cost(usage_total)
+        cost = breakdown["input_cost"] + breakdown["output_cost"]
         return LoopResult(
             final_answer="[Max iterations reached without final answer]",
             steps=self.max_iterations,
             tools_used=tools_used,
             usage_total=usage_total,
             cost_usd=cost,
+            cost_breakdown=breakdown,
+            last_call_usage=last_call_usage,
         )
 
     async def stream(
@@ -212,6 +223,7 @@ class AgentLoop:
 
         tools_used: list[str] = []
         usage_total: dict[str, int] = {}
+        last_call_usage: dict[str, int] = {}
         reflection_attempts = 0
 
         generation_cm = None
@@ -250,6 +262,8 @@ class AgentLoop:
                             elif chunk.get("type") == "usage":
                                 step_usage.update(chunk["usage"])
 
+                if step_usage:
+                    last_call_usage = dict(step_usage)
                 self._accumulate_usage(usage_total, step_usage)
 
                 if not tool_calls:
@@ -273,6 +287,7 @@ class AgentLoop:
                                 "usage_total": usage_total,
                                 "cost_usd": cost,
                                 "cost_breakdown": breakdown,
+                                "last_call_usage": last_call_usage,
                             })
                             return
 
@@ -314,6 +329,7 @@ class AgentLoop:
                         "usage_total": usage_total,
                         "cost_usd": cost,
                         "cost_breakdown": breakdown,
+                        "last_call_usage": last_call_usage,
                     })
                     return
 
@@ -350,6 +366,7 @@ class AgentLoop:
                 "usage_total": usage_total,
                 "cost_usd": cost,
                 "cost_breakdown": breakdown,
+                "last_call_usage": last_call_usage,
             })
 
         except (asyncio.TimeoutError, TimeoutError):

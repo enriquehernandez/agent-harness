@@ -235,8 +235,50 @@ async def test_cmd_subagents_empty(mock_app, ctx):
 async def test_cmd_tokens(mock_app, ctx):
     class MockLLM:
         max_context_window = 1000
+    mock_app.last_usage = {}
+    mock_app.last_call_usage = {}
     assert await handle_command("/tokens", ctx, {}, MockLLM(), mock_app) is True
     assert "Uso de Tokens" in mock_app.write_to_chat.call_args[0][0]
+
+
+@pytest.mark.asyncio
+async def test_cmd_tokens_matches_cost_totals(mock_app, ctx):
+    """`/tokens` y `/cost` hablan del mismo consumo del último turno."""
+    class MockLLM:
+        max_context_window = 128000
+
+    mock_app.last_usage = {
+        "prompt_tokens": 10118, "completion_tokens": 379,
+        "total_tokens": 10497}
+    mock_app.last_call_usage = {
+        "prompt_tokens": 10118, "completion_tokens": 379,
+        "total_tokens": 10497}
+
+    assert await handle_command("/tokens", ctx, {}, MockLLM(), mock_app) is True
+
+    message = mock_app.write_to_chat.call_args[0][0]
+    assert "**Contexto de la última llamada (real):** `10118` / `128000`" in message
+    assert "**Consumo del último turno (acumulado):**" in message
+    assert "- Entrada: `10118`" in message
+    assert "- Salida: `379`" in message
+    assert "- Total: `10497`" in message
+
+
+@pytest.mark.asyncio
+async def test_cmd_tokens_without_usage_falls_back_to_estimate(mock_app, ctx):
+    """Sin datos del proveedor se mantiene la estimación local del contexto."""
+    class MockLLM:
+        max_context_window = 1000
+
+    mock_app.last_usage = {}
+    mock_app.last_call_usage = {}
+    ctx.add_user("12345678")
+
+    assert await handle_command("/tokens", ctx, {}, MockLLM(), mock_app) is True
+
+    message = mock_app.write_to_chat.call_args[0][0]
+    assert "Contexto actual (estimado)" in message
+    assert "Consumo del último turno" not in message
 
 
 @pytest.mark.asyncio
@@ -854,7 +896,7 @@ async def test_cmd_trace(mock_app, ctx):
     mock_app.last_model = "gpt-4o"
 
     await handle_command("/trace", ctx, {}, None, mock_app)
-    assert "Traza de la Última Llamada" in mock_app.write_to_chat.call_args[0][0]
+    assert "Traza del Último Turno" in mock_app.write_to_chat.call_args[0][0]
 
 
 @pytest.mark.asyncio
@@ -1017,8 +1059,10 @@ async def test_cmd_cost(mock_app, ctx):
     mock_app.last_model = "nvidia/nemotron"
 
     await handle_command("/cost", ctx, {}, None, mock_app)
-    assert "Coste de la Última Llamada" in mock_app.write_to_chat.call_args[0][0]
-    assert "Este modelo es **gratuito**" in mock_app.write_to_chat.call_args[0][0]
+    message = mock_app.write_to_chat.call_args[0][0]
+    assert "Coste del Último Turno" in message
+    assert "acumula todas las llamadas del turno" in message
+    assert "Este modelo es **gratuito**" in message
 
 
 @pytest.mark.asyncio

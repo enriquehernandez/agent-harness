@@ -50,7 +50,7 @@ run(user_input, context=None) -> LoopResult:
       breakdown = await _calculate_cost(usage_total)
       return LoopResult(final, step, tools_used, usage_total,
                         cost_usd=breakdown["input_cost"] + breakdown["output_cost"],
-                        cost_breakdown=breakdown)
+                        cost_breakdown=breakdown, last_call_usage=response.usage)
     ctx.add_assistant(response.content, response.tool_calls)
     para tc en response.tool_calls:
       await _execute_tool(tc, ctx)               # permisos + ejecución + inyección
@@ -68,7 +68,8 @@ stream(user_input, context=None, timeout_seconds=None) -> AsyncIterator[AgentEve
   sin tool_calls: crítico (solo APPROVED exacto aprueba; error o veredicto
                  ambiguo -> REJECTED, fail-closed; máx. 2; al límite avisa) ->
                   yield AgentEvent("result", {... "cost_usd": ...,
-                                              "cost_breakdown": {...}})
+                                              "cost_breakdown": {...},
+                                              "last_call_usage": {...}})
   con tool_calls:
     success, result = await _execute_tool(tc, ctx)
     yield AgentEvent("tool_end", {"tool": tc["name"],

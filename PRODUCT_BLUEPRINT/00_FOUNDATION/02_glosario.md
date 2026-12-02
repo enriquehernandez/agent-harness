@@ -1,7 +1,7 @@
 # Glosario de Términos
 
 - **Agent Harness:** La capa de software que orquesta el ciclo de razonamiento del agente, la ejecución de herramientas, la gestión de memoria, la interfaz de usuario y los subagentes. Es el "esqueleto" del agente.
-- **Agent Loop (ReAct):** El bucle donde el agente Razonay Actúa: *Piensa -> Llama a herramienta -> Observa resultado -> Piensa de nuevo -> Responde*. En este proyecto se implementa en `AgentLoop`.
+- **Agent Loop (ReAct):** El bucle donde el agente razona y Actúa: *Piensa -> Llama a herramienta -> Observa resultado -> Piensa de nuevo -> Responde*. En este proyecto se implementa en `AgentLoop`.
 - **Compaction (Compactación):** Proceso de resumir o descartar mensajes antiguos del historial cuando se acerca al límite de tokens del LLM. Se implementan tres estrategias: `summarize`, `sliding` y `none`.
 - **Diff-First Approval:** Técnica de seguridad en la que el `PermissionGate` muestra un *diff* de los cambios propuestos (usando `difflib`) antes de pedir confirmación al usuario para modificar archivos.
 - **Delegate Tool (Subagente):** Una herramienta especial que instancia un nuevo `AgentLoop` aislado (con su propio contexto y herramientas restringidas) para realizar una tarea y devolver un resumen al agente principal.

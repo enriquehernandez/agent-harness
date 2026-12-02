@@ -100,6 +100,9 @@ class AgentHarnessApp(App):
         self.pending_question = None
         self.session_manager = SessionManager()
         self.total_cost = 0.0
+        self.last_cost = 0.0
+        self.last_usage = {}
+        self.last_model = "Desconocido"
         self.last_cost_breakdown = {}
         self.last_call_usage = {}
 

@@ -9,7 +9,7 @@
 - **Orquestación:** `AgentLoop` custom (ReAct) + **A2A** (Supervisor, Sequential, Parallel, Swarm)
 - **Observabilidad:** `langfuse` (generación `agent_stream` con usage y coste en `AgentLoop.stream()`).
 - **Testing:** `pytest`, `pytest-asyncio`, `pytest-cov` (100% de cobertura en el informe)
-- **Memoria:** SQLite con FTS5 (default), vectores (`sqlite-vec` + `fastembed`), archivos o en memoria.
+- **Memoria:** SQLite con FTS5 por tokens (default; exige todas las palabras, sin frase exacta), vectores (`sqlite-vec` + `fastembed`, con umbral `MAX_DISTANCE = 0.85`), archivos o en memoria. Todos los backends tratan `limit <= 0` como «sin resultados».
 - **Resiliencia:** `tenacity` para reintentos de MCP.
 
 ## Estructura de Carpetas
@@ -33,5 +33,5 @@
 - Modelos por agente: `A2A_ANALYST_MODEL`, `A2A_WRITER_MODEL` y `A2A_REVIEWER_MODEL` (`app/core/config.py`). Si la variable está vacía, se usa el modelo por defecto del proveedor (`get_llm(provider)` sin `model`). El crítico de auto-reflexión reutiliza `A2A_REVIEWER_MODEL` (`app/tui/app.py`).
 
 ## MCP
-- Los servidores se declaran en `mcp_config.json`. `MCPClient.connect()` hace 3 intentos con backoff exponencial (`tenacity`) y un timeout de conexión de `MCP_CONNECT_TIMEOUT=10`; si falla la conexión inicial, la TUI lo muestra en el chat.
+- Los servidores se declaran en `mcp_config.json`. `MCPClient.connect()` hace 3 intentos con backoff exponencial (`tenacity`) y un timeout de conexión de `MCP_CONNECT_TIMEOUT=30`; si falla la conexión inicial, la TUI lo muestra en el chat. Los servidores lanzados con `uvx` pasan por `scripts/uvx_mcp_wrapper.sh`, que en macOS Intel fija `cryptography==48.0.0` (la última con wheel `universal2`) para no compilarla desde el sdist y bloquear el arranque.
 - `register_tools()` registra cada herramienta con el prefijo `mcp_<servidor>_` (`app/mcp/client.py`). `MCPToolProxy` llama a `call_tool` con `TOOL_TIMEOUT=30s` y, si falla la ejecución, reconecta y reintenta una vez (`client.py`).

@@ -11,6 +11,8 @@ class InMemoryRingStore(MemoryStore):
         self.entries.append(entry)
 
     async def recall(self, query: str, limit: int = 5) -> list[MemoryEntry]:
+        if limit <= 0:
+            return []
         results = [
             e for e in self.entries
             if query.lower() in e.key.lower() or query.lower() in e.value.lower()
@@ -18,6 +20,8 @@ class InMemoryRingStore(MemoryStore):
         return results[-limit:]
 
     def preamble(self, limit: int = 5) -> str:
+        if limit <= 0:
+            return ""
         latest = list(self.entries)[-limit:]
         if not latest:
             return ""

@@ -11,6 +11,9 @@ from app.core.logger import logger
 class VectorStore(MemoryStore):
     """Backend de memoria con búsqueda semántica usando sqlite-vec + fastembed."""
 
+    # Distancia L2 máxima (embeddings normalizados): por encima se considera
+    # ruido y no se devuelve, aunque el KNN tenga hueco hasta `limit`.
+    MAX_DISTANCE = 0.85
     _model = None  # Singleton para no recargar el modelo
 
     def __init__(self, db_path: Path | None = None):
@@ -87,10 +90,12 @@ class VectorStore(MemoryStore):
             )
 
     async def recall(self, query: str, limit: int = 5) -> list[MemoryEntry]:
+        if limit <= 0 or not query.strip():
+            return []
         query_embedding = self._embed(query)
 
         cursor = self.conn.execute("""
-            SELECT m.key, m.value, m.kind, m.timestamp
+            SELECT m.key, m.value, m.kind, m.timestamp, v.distance
             FROM vec_memories v
             JOIN memories m ON m.id = v.memory_id
             WHERE v.embedding MATCH ? AND k = ?
@@ -99,6 +104,8 @@ class VectorStore(MemoryStore):
 
         results = []
         for row in cursor.fetchall():
+            if row[4] > self.MAX_DISTANCE:
+                break
             results.append(MemoryEntry(
                 key=row[0], value=row[1], kind=row[2],
                 timestamp=datetime.fromisoformat(row[3])

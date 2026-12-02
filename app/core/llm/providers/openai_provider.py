@@ -104,20 +104,6 @@ class OpenAICompatibleProvider(BaseLLM):
                     ],
                 }
 
-        payload = {
-            "model": self.model,
-            "messages": messages,
-            "tools": tools,
-        }
-        # logger.debug(json.dumps(payload, indent=2, ensure_ascii=False))
-
-        # response = await self.client.chat.completions.create(
-        #     model=self.model,
-        #     messages=messages,
-        #     tools=tools,
-        #     **kwargs,
-        # )
-
         try:
             response = await self.client.chat.completions.create(
                 model=self.model,
@@ -175,14 +161,6 @@ class OpenAICompatibleProvider(BaseLLM):
         tools: Optional[list[dict[str, Any]]] = None,
         **kwargs: Any,
     ) -> AsyncIterator[Any]:
-        # 🔥 Logging
-        payload = {
-            "model": self.model,
-            "messages": messages,
-            "tools": tools,
-        }
-        # logger.debug(json.dumps(payload, indent=2, ensure_ascii=False))
-
         # Sin `asyncio.wait_for` aquí: sólo cubría la creación del stream, no
         # la recepción de tokens, y creaba un Task propio que rompía el contexto
         # de OTel/Langfuse al cancelarse. Los timeouts reales están en

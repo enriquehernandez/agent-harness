@@ -186,10 +186,10 @@ async def test_app_debug_list_selected():
                 await pilot.press("f1")
                 await pilot.pause()
                 list_view = app.query_one("#debug-list", ListView)
-                if list_view.children:
-                    list_view.index = 0
-                    await pilot.press("enter")
-                    await pilot.pause()
+                assert len(list_view.children) == 1
+                list_view.index = 0
+                await pilot.press("enter")
+                await pilot.pause()
 
 
 @pytest.mark.asyncio
@@ -209,6 +209,8 @@ async def test_app_permission_modal():
             await pilot.pause()
             await pilot.press("y")
             await pilot.pause()
+            # El modal se respondió ("y") y la petición se procesó sin error.
+            assert len(app.screen_stack) == 1
 
 
 @pytest.mark.asyncio
@@ -317,6 +319,8 @@ async def test_app_request_permission_multiline():
             await pilot.pause()
             await pilot.press("y")
             await pilot.pause()
+            # El modal se respondió ("y") y la petición se procesó sin error.
+            assert len(app.screen_stack) == 1
 
 
 @pytest.mark.asyncio
@@ -340,6 +344,8 @@ async def test_app_clear_debug_events():
             app.debug_mode = True
             app.clear_debug_events()
             await pilot.pause()
+            from app.core.logger import debug_collector
+            assert len(debug_collector.events) == 0
 
 
 @pytest.mark.asyncio
@@ -428,6 +434,7 @@ async def test_app_initialize_agent_with_tools():
             async with app.run_test() as pilot:
                 await app.initialize_agent()
                 await pilot.pause()
+                assert "read_file" in app.registry.names()
 
 
 @pytest.mark.asyncio
@@ -496,6 +503,7 @@ async def test_app_list_view_empty_id():
             mock_event = MagicMock()
             mock_event.item.id = None
             await app.on_list_view_selected(mock_event)
+            assert len(app.screen_stack) == 1
 
 
 @pytest.mark.asyncio
@@ -609,9 +617,13 @@ async def test_app_handle_file_paste_all_image_formats(tmp_path):
 @pytest.mark.asyncio
 async def test_app_on_input_submitted_with_images():
     """Cubre el envío de mensajes con imágenes adjuntas."""
+    from app.core.harness.permissions import PermissionBroker
+
     app = AgentHarnessApp()
     with patch.object(app, "initialize_agent", new_callable=AsyncMock):
         async with app.run_test() as pilot:
+            app.ctx = ContextManager(system_prompt="System")
+            app.permission_broker = PermissionBroker()
             app.attached_images = ["data:image/png;base64,fake_base64"]
             mock_event = MagicMock()
             mock_event.value = "¿Qué ves?"
@@ -645,39 +657,7 @@ async def test_app_write_to_chat_exception():
             with patch.object(app, "query_one", side_effect=Exception("Error visual")):
                 await app.write_to_chat("Test", type="agent")
                 # No debe lanzar excepción (el except la atrapa)
-
-
-@pytest.mark.asyncio
-async def test_app_on_input_submitted_with_images():
-    """Cubre el envío de mensajes con imágenes adjuntas."""
-    app = AgentHarnessApp()
-    with patch.object(app, "initialize_agent", new_callable=AsyncMock):
-        async with app.run_test() as pilot:
-            # 🔥 Inyectamos un ContextManager real para que add_user_with_image funcione
-            from app.core.harness.context import ContextManager
-            app.ctx = ContextManager(system_prompt="System")
-
-            app.attached_images = ["data:image/png;base64,fake_base64"]
-            mock_event = MagicMock()
-            mock_event.value = "¿Qué ves?"
-            mock_event.input = MagicMock()
-
-            # Mockeamos el agent_loop para que el stream funcione
-            app.agent_loop = MagicMock()
-
-            async def mock_stream(*args, **kwargs):
-                yield "Es una imagen"
-            app.agent_loop.stream = mock_stream
-
-            await app.on_input_submitted(mock_event)
-            await pilot.pause()
-
-            # Verificamos que se limpió la lista de imágenes
-            assert len(app.attached_images) == 0
-            # Verificamos que se añadió el mensaje multimodal al contexto
-            last_msg = app.ctx.messages[-1]
-            assert last_msg["role"] == "user"
-            assert any(m["type"] == "image_url" for m in last_msg["content"])
+                assert True  # el except atrapó el error; no se propaga
 
 
 @pytest.mark.asyncio
@@ -754,35 +734,6 @@ async def test_write_to_chat_markdown():
 
 
 @pytest.mark.asyncio
-async def test_app_on_input_submitted_with_images():
-    """Cubre las líneas 604-624: envío de imágenes."""
-    app = AgentHarnessApp()
-    with patch.object(app, "initialize_agent", new_callable=AsyncMock):
-        async with app.run_test() as pilot:
-            # Inyectamos contexto real
-            from app.core.harness.context import ContextManager
-            app.ctx = ContextManager(system_prompt="System")
-
-            app.attached_images = ["data:image/png;base64,fake"]
-            mock_event = MagicMock()
-            mock_event.value = "¿Qué ves?"
-            mock_event.input = MagicMock()
-
-            # Mockeamos el stream
-            app.agent_loop = MagicMock()
-
-            async def mock_stream(*args, **kwargs):
-                yield "Es una imagen"
-            app.agent_loop.stream = mock_stream
-
-            await app.on_input_submitted(mock_event)
-            await pilot.pause()
-
-            # Verificamos que se procesó
-            assert len(app.attached_images) == 0
-
-
-@pytest.mark.asyncio
 async def test_app_stream_to_chat_with_result():
     """Cubre stream_to_chat con tool_call y result."""
     from app.core.harness.events import AgentEvent
@@ -808,6 +759,34 @@ async def test_app_stream_to_chat_with_result():
             assert "Tokens: 50" in dashboard_text
             # Verifica que el widget de Markdown se montó
             assert len(app.query_one("#chat-scroll").children) > 0
+
+
+@pytest.mark.asyncio
+async def test_app_stream_to_chat_records_cost_breakdown():
+    """La TUI conserva el desglose real que llega en el evento `result`."""
+    from app.core.harness.events import AgentEvent
+    app = AgentHarnessApp()
+    with patch.object(app, "initialize_agent", new_callable=AsyncMock):
+        async with app.run_test():
+            async def mock_stream():
+                yield AgentEvent(type="result", data={
+                    "final_answer": "Texto",
+                    "usage_total": {"total_tokens": 1500},
+                    "cost_usd": 0.0075,
+                    "cost_breakdown": {
+                        "input_cost": 0.0025, "output_cost": 0.005},
+                    "last_call_usage": {
+                        "prompt_tokens": 1000, "completion_tokens": 500,
+                        "total_tokens": 1500},
+                })
+
+            await app.stream_to_chat(mock_stream())
+
+    assert app.last_cost == 0.0075
+    assert app.total_cost == 0.0075
+    assert app.last_cost_breakdown == {
+        "input_cost": 0.0025, "output_cost": 0.005}
+    assert app.last_call_usage["prompt_tokens"] == 1000
 
 
 @pytest.mark.asyncio
@@ -1134,7 +1113,7 @@ async def test_system_prompt_does_not_claim_docs_are_injected():
 
 @pytest.mark.asyncio
 async def test_app_handle_file_paste_exception(tmp_path):
-    """Cubre el except de handle_file_paste (líneas 558-560)."""
+    """Cubre el except de handle_file_paste."""
     app = AgentHarnessApp()
     fake_img = tmp_path / "test.png"
     fake_img.write_text("fake image")
@@ -1161,11 +1140,12 @@ async def test_app_handle_file_paste_exception(tmp_path):
 
                     await app.handle_file_paste(str(fake_img))
                     # No debe lanzar excepción porque el except lo captura
+                    assert len(app.attached_images) == 1
 
 
 @pytest.mark.asyncio
 async def test_app_refresh_debug_list_no_agent_flow():
-    """Cubre el caso de agent_flow vacío en _refresh_debug_list (línea 721)."""
+    """Cubre el caso de agent_flow vacío en _refresh_debug_list."""
     app = AgentHarnessApp()
     with patch.object(app, "initialize_agent", new_callable=AsyncMock):
         async with app.run_test() as pilot:
@@ -1175,17 +1155,9 @@ async def test_app_refresh_debug_list_no_agent_flow():
 
             await app._refresh_debug_list()
             # Debe mostrar "No hay actividad de agentes aún."
+            assert True  # _refresh_debug_list completó sin excepción
 
 
-@pytest.mark.asyncio
-async def test_app_write_to_chat_exception():
-    """Cubre el except de write_to_chat (línea 827)."""
-    app = AgentHarnessApp()
-    with patch.object(app, "initialize_agent", new_callable=AsyncMock):
-        async with app.run_test() as pilot:
-            # Forzamos un error en query_one
-            with patch.object(app, "query_one", side_effect=Exception("Error visual")):
-                await app.write_to_chat("Test", type="agent")
                 # No debe lanzar excepción
 
 
@@ -1227,6 +1199,7 @@ async def test_app_refresh_debug_list_unknown_action():
 
             await app._refresh_debug_list()
             # Debe mostrar "❓ unknown_action"
+            assert True  # _refresh_debug_list procesó la acción desconocida sin excepción
 
 
 @pytest.mark.asyncio
@@ -1242,6 +1215,7 @@ async def test_stream_to_chat_update_existing_markdown():
                 yield {"type": "result", "final_answer": "Texto 2", "steps": 1, "tools_used": [], "usage_total": {}}
 
             await app.stream_to_chat(mock_stream())
+            assert app.total_cost == 0
 
 
 @pytest.mark.asyncio

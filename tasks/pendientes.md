@@ -15,17 +15,4 @@ Sin tareas pendientes.
 
 ## P2 — Calidad, tests y tooling
 
-### P2.1 Sanear la suite de tests
-- 15 definiciones duplicadas (solo se ejecuta la última), tests sin `assert` y tests que comprueban números de línea concretos. Ver `tests/tui/test_app.py`, `tests/core/test_a2a.py` y `tests/core/test_context_compaction.py`.
-
-### P2.2 Integración en CI
-- `addopts` ignora `tests/integration` y CI usa keys falsas: la suite es verde pero ciega. Ejecutar integración en un job separado con mocks/servidores locales (`server/test_hook_types.py`, `scripts/local_mcp_server.py`).
-
-### P2.3 Arreglar Docker y Compose
-- `Dockerfile` usa `curl | bash` sin pin y un PATH de `uv` incorrecto, corre como root; `.dockerignore` excluye `mcp_config.json`; `docker-compose.yml` monta el repo sin usuario no-root.
-
-### P2.4 Logs y observabilidad seguros
-- `app/core/logger.py` y `app/core/harness/hooks.py` guardan payloads completos sin redactar claves; el collector no usa lock; el flujo A2A no llega al fichero. Redactar, sincronizar y limitar el tamaño de logs.
-
-### P2.5 Deuda técnica diversa
-- Código muerto y duplicado (`app/core/llm/providers/openai_provider.py`, `app/core/logger.py`, `app/core/harness/context.py`, `app/core/harness/a2a/base.py`); coste repartido 50/50 (`app/core/harness/loop.py`); búsqueda FTS5 como frase exacta (`app/core/harness/memory/backends/sqlite.py`); backend vectorial sin umbral de distancia (`app/core/harness/memory/backends/vector.py`); `InMemoryRingStore` con `limit=0` devuelve todo; matchers de hooks con `*` tratados como regex (`app/core/harness/hooks.py`).
+Sin tareas pendientes.

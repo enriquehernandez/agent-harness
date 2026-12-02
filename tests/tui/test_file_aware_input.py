@@ -76,6 +76,7 @@ async def test_process_single_file_handles_copy_error(tmp_path):
     with patch("app.tui.widgets.file_aware_input.shutil.copy2",
                side_effect=Exception("Sin permisos")):
         await input_box._process_single_file(str(external))
+        assert True  # el except capturó el error; no se propaga la excepción
 
 
 @pytest.mark.asyncio

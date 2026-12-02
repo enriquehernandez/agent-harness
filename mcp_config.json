@@ -1,16 +1,16 @@
 {
   "mcpServers": {
     "git": {
-      "command": "uvx",
-      "args": ["mcp-server-git==2026.11.27", "--repository", "."]
+      "command": "bash",
+      "args": ["scripts/uvx_mcp_wrapper.sh", "mcp-server-git==2026.11.27", "--repository", "."]
     },
     "filesystem": {
       "command": "bash",
       "args": ["scripts/filesystem_mcp_wrapper.sh", "."]
     },
     "fetch": {
-      "command": "uvx",
-      "args": ["mcp-server-fetch==2026.11.27"]
+      "command": "bash",
+      "args": ["scripts/uvx_mcp_wrapper.sh", "mcp-server-fetch==2026.11.27"]
     },
     "local_dev": {
       "command": "uv",

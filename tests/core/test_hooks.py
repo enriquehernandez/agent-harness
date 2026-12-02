@@ -894,6 +894,29 @@ def test_registry_matcher_accepts_regex_and_alternatives(
     assert warn.called is (matcher == "[")
 
 
+@pytest.mark.parametrize("matcher,tool_name,expected", [
+    ("*", "bash", True),
+    ("*", "mcp__github_read", True),
+    ("*", None, True),
+    ("bash*", "bash", True),
+    ("bash*", "bash_tool", True),
+    ("bash*", "read_file", False),
+    ("mcp__*", "mcp__github_read", True),
+    ("mcp__*", "read_file", False),
+    ("*|read_file", "write_file", True),
+])
+def test_registry_matcher_star_is_glob(matcher, tool_name, expected):
+    """`*` es un comodín de nombre, no una regex inválida."""
+    registry = HookRegistry({"hooks": {"PreToolUse": [{
+        "matcher": matcher, "hooks": [{"command": "hook"}]}]}})
+
+    with patch.object(hooks_module.logger, "warning") as warn:
+        found = bool(registry.for_event("PreToolUse", tool_name))
+
+    assert found is expected
+    warn.assert_not_called()
+
+
 @pytest.mark.parametrize("rule,tool_name,tool_input,expected", [
     ("bash:rm *", "bash", {"command": "rm -f x"}, True),
     ("bash:rm *", "bash", {"command": "ls"}, False),
@@ -1360,6 +1383,32 @@ def test_describe_lists_hooks_truncates_and_shows_errors(tmp_path):
     assert "if `bash:rm *`" in description
     assert "HTTP 500" in description
     assert "Config:" in description
+
+
+def test_hook_log_redacts_secrets():
+    """El JSON del panel no expone claves ni cabeceras Authorization."""
+    payload = {
+        "hook": "handler",
+        "input": {
+            "api_key": "sk-live-1234567890abcdef",
+            "command": "curl -H 'Authorization: Bearer abcdefghijklmnop'",
+        },
+        "output": {"additionalContext": "token=super-secreto"},
+    }
+
+    with patch.object(hooks_module.logger, "info") as info:
+        hooks_module.HookManager._log_hook(payload)
+
+    text = info.call_args.args[0]
+    assert "sk-live-1234567890abcdef" not in text
+    assert "abcdefghijklmnop" not in text
+    assert "super-secreto" not in text
+    assert "[REDACTED]" in text
+
+    manager = HookManager(config_file=Path("no-existe.json"))
+    entry = {"command": "echo hola"}
+    manager._record_error("Stop", entry, "token=super-secreto")
+    assert "super-secreto" not in next(iter(manager.errors.values()))
 
 
 @pytest.mark.asyncio

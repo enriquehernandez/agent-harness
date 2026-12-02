@@ -94,20 +94,24 @@ class ContextManager:
             self.strategy = SummarizationStrategy()
             return "Summarization"
 
-    async def maybe_compact(self, llm: BaseLLM, verbose: bool = False) -> bool:
+    async def _compact(self, llm: BaseLLM, trigger: str) -> None:
+        """Compacta y dispara los hooks del ciclo con el trigger indicado."""
+        await emit_hook(HookEvent(
+            hook_event_name="PreCompact", trigger=trigger))
+        self.messages = await self.strategy.compact(self.messages, llm)
+        await emit_hook(HookEvent(
+            hook_event_name="PostCompact", trigger=trigger))
+
+    async def maybe_compact(self, llm: BaseLLM) -> bool:
         estimated = self.estimate_tokens()
         limit = llm.max_context_window
         if estimated > (limit * 0.8):
-            await emit_hook(HookEvent(hook_event_name="PreCompact", trigger="auto"))
-            self.messages = await self.strategy.compact(self.messages, llm)
-            await emit_hook(HookEvent(hook_event_name="PostCompact", trigger="auto"))
+            await self._compact(llm, "auto")
             return True
         return False
 
     async def force_compact(self, llm: BaseLLM, verbose: bool = False) -> str | None:
-        await emit_hook(HookEvent(hook_event_name="PreCompact", trigger="manual"))
-        self.messages = await self.strategy.compact(self.messages, llm)
-        await emit_hook(HookEvent(hook_event_name="PostCompact", trigger="manual"))
+        await self._compact(llm, "manual")
         if verbose:
             for msg in reversed(self.messages):
                 if msg["role"] == "system" and "Summary of previous conversation" in msg.get("content", ""):

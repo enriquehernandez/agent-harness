@@ -286,6 +286,8 @@ El Harness puede conectarse a cualquier servidor MCP. El archivo `mcp_config.jso
 
 Al arrancar la TUI, el agente descubrirá e integrará automáticamente las herramientas expuestas por el servidor, con nombres `mcp_<servidor>_<tool>`. Cada llamada remota usa `TOOL_TIMEOUT` (30 s por defecto) y, si el servidor cae, se reconecta con backoff exponencial. Los servidores externos se fijan a una versión concreta y solo reciben un entorno mínimo de ejecución: las credenciales del Harness nunca se heredan. Si un servidor necesita una variable del proceso, declárala en `"allowed_env": ["NOMBRE"]` dentro de su configuración.
 
+Los servidores `uvx` se lanzan con `scripts/uvx_mcp_wrapper.sh`. En macOS Intel ese wrapper fija `cryptography==48.0.0`, la última versión con wheel `universal2`: desde la 49 solo hay wheels `arm64` y `uvx` compilaría la dependencia desde el sdist (~40 s), agotando el handshake y retrasando el arranque más de un minuto. `MCP_CONNECT_TIMEOUT` es de 30 s para absorber la primera instalación de un servidor.
+
 ## 🧪 Testing y Calidad
 
 El proyecto cuenta con una suite de pruebas robusta. Para evitar el consumo de tokens y la dependencia de red, se utiliza un `FakeLLM` inyectable.

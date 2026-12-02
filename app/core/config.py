@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     # 🔥 TIMEOUTS (Nuevos)
     LLM_STREAM_TIMEOUT: float = 300.0
     TOOL_TIMEOUT: float = 30.0
-    MCP_CONNECT_TIMEOUT: float = 10.0
+    MCP_CONNECT_TIMEOUT: float = 30.0
 
     # 🔥 RUTAS CENTRALIZADAS
     DATA_DIR: Path = Path(".harness")

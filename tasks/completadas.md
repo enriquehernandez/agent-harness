@@ -2,6 +2,16 @@
 
 > Cada tarea registrada debe cumplir `tasks/DEFINITION_OF_DONE.md`: tests/cobertura, pasos de verificación en TUI documentados en `Prueba en TUI`, seguridad, documentación y puerta de commit. Los pasos de las entradas históricas quedan escritos para poder repetirlos; ejecutarlos o confirmarlos antes de proponer cualquier commit.
 
+## P2.7 Arranque lento de la TUI por `cryptography==51.0.0`
+
+- **Objetivo:** eliminar el minuto o más que tardaba `uv run tom dev` en montar la TUI, con `Building cryptography==51.0.0` como único mensaje visible.
+- **Diagnóstico:** `mcp-server-git` y `mcp-server-fetch` se lanzan con `uvx`, que resuelve sus dependencias transitivas a la última versión. `cryptography 51.0.0` se publicó el 2 de diciembre de 2026 y solo trae wheel `macosx_11_0_arm64`; en macOS Intel (`x86_64`) `uvx` cae al sdist y la compila con Rust durante ~40 s. Como `MCP_CONNECT_TIMEOUT` era de 10 s, el handshake se cancelaba, `tenacity` reintentaba y el arranque secuencial de MCP superaba el minuto.
+- **Diseño elegido:** `scripts/uvx_mcp_wrapper.sh` centraliza los lanzamientos `uvx`: en macOS Intel añade `--with cryptography==48.0.0` (última versión con wheel `universal2`, compatible con el `cryptography>=3.4` de `pyjwt`); en el resto de plataformas usa `uvx` sin cambios porque sí hay wheel. `mcp_config.json` lanza git y fetch con ese wrapper. `MCP_CONNECT_TIMEOUT` sube a 30 s en `app/core/config.py`, `.env.example` y el `.env` local para absorber la primera instalación de un servidor sin ampliar el bloqueo de un servidor colgado. README, `docs/arquitectura.md`, `docs/herramientas.md` y `PRODUCT_BLUEPRINT/02_COMPONENTS/04_mcp_integration.md` actualizados.
+- **Estado:** Completada.
+- **Tests:** regresiones en `tests/mcp/test_mcp_client.py`: el wrapper fija `cryptography==48.0.0` en Darwin/x86_64 y no lo hace en Darwin/arm64 ni Linux/x86_64 (con `uname` y `uvx` falsos), y la configuración usa el wrapper con versiones fijas para git y fetch. `uv run tom test` → **835 passed, 100 %**; `uv run tom test-integration` → **9 passed**.
+- **Prueba en TUI:** benchmark con `AgentHarnessApp().run_test()`, `LLM_PROVIDER=fake`, `DATA_DIR` temporal y el backend vectorial del `.env`: **7,40 s** hasta el montaje y **35 tools MCP** registradas. Antes del cambio, la primera ejecución de cada `uvx` tardó 43,41 s y 46,28 s (compilando cryptography) y el arranque superaba el minuto; con el wrapper, la primera creación de entorno baja a 7,28 s/11,24 s y las siguientes a 1,40 s/1,52 s.
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI benchmark · ✅ seguridad (sin secretos; el wrapper solo añade una restricción de versión) · ✅ docs/PRODUCT_BLUEPRINT · ⛔ pendiente de aprobación explícita para commit.
+
 ## P2.6 Alinear `/tokens` con `/cost`
 
 - **Objetivo:** que `/tokens` y `/cost` no muestren cifras que parezcan contradictorias: el primero estimaba solo el texto de los mensajes y el segundo acumulaba el consumo real de todas las llamadas del turno.

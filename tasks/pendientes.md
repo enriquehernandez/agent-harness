@@ -15,5 +15,4 @@ Sin tareas pendientes.
 
 ## P2 — Calidad, tests y tooling
 
-### P2.1 Sanear la suite de tests (seguimiento)
-- Quedan smoke tests sin assert explícito donde el contrato es “no lanza excepción”; revisar caso a caso si merece una aserción observable. Las definiciones duplicadas y las referencias a números de línea en los archivos señalados ya se limpiaron.
+Sin tareas pendientes.

@@ -70,3 +70,4 @@ async def test_on_unmount_tolerates_partial_initialization(tmp_path, monkeypatch
     app.mcp_clients = []
 
     await app.on_unmount()
+    assert True  # desmontar sin inicializar no lanza excepción

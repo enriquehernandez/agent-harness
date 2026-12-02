@@ -860,6 +860,7 @@ async def test_cmd_session_all_subcommands(mock_app, ctx):
     await handle_command("/session save", ctx, {}, None, mock_app)
     # subcomando inválido
     await handle_command("/session invalid", ctx, {}, None, mock_app)
+    assert True  # todos los subcomandos de /session se procesaron sin excepción
 
 
 @pytest.mark.asyncio

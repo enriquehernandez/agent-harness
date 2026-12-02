@@ -118,8 +118,8 @@ async def test_loop_stream_edge_cases(fake_llm, basic_registry):
             gate = PermissionGate(policies={})
             loop = AgentLoop(
                 llm=fake_llm, tools=basic_registry, permissions=gate)
-            async for _ in loop.stream("Hola"):
-                pass
+            eventos = [e async for e in loop.stream("Hola")]
+            assert any(isinstance(e, AgentEvent) and e.type == "text_chunk" for e in eventos)
 
 
 @pytest.mark.asyncio

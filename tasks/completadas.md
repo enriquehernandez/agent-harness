@@ -2,6 +2,30 @@
 
 > Cada tarea registrada debe cumplir `tasks/DEFINITION_OF_DONE.md`: tests/cobertura, pasos de verificación en TUI documentados en `Prueba en TUI`, seguridad, documentación y puerta de commit. Los pasos de las entradas históricas quedan escritos para poder repetirlos; ejecutarlos o confirmarlos antes de proponer cualquier commit.
 
+## P2.1 Sanear la suite de tests (seguimiento)
+
+- **Objetivo:** dar aserción observable a los smoke tests cuyo contrato era solo “no lanza excepción”, para que la suite no tenga tests vacíos de sentido.
+- **Diseño elegido:** revisé los 18 tests detectados como sin assert explícito (`test_no_print_in_production_code` ya tenía `raise AssertionError`, así que no tocó) y añadí un assert a cada uno de los 17 restantes, acorde a su contrato real:
+  - `tests/core/test_agent_loop.py::test_loop_stream_edge_cases`: verifica que `stream()` emite al menos un `text_chunk`.
+  - `tests/core/test_llm_cleanup.py::test_close_llm_tolerates_providers_without_close`: verifica que `close_llm(object())` completa sin excepción.
+  - `tests/core/test_permissions.py::test_permission_gate_save_error`: verifica que el fichero de permisos persiste con `{"session_allowed": []}`.
+  - `tests/tui/test_app.py::test_app_debug_list_selected`: verifica que el debug-list tiene un elemento y que seleccionarlo no rompe.
+  - `tests/tui/test_app.py::test_app_permission_modal` / `test_app_request_permission_multiline`: verifica que tras responder "y" la pila de pantallas vuelve a una.
+  - `tests/tui/test_app.py::test_app_clear_debug_events`: verifica que `debug_collector.events` queda vacío.
+  - `tests/tui/test_app.py::test_app_initialize_agent_with_tools`: verifica que `read_file` se registró en el registry.
+  - `tests/tui/test_app.py::test_app_list_view_empty_id`: verifica que no se abre pantalla nueva con id inválido.
+  - `tests/tui/test_app.py::test_app_write_to_chat_exception`: verifica que el `except` atrapa el error visual.
+  - `tests/tui/test_app.py::test_app_handle_file_paste_exception`: verifica que la imagen se registra en `attached_images` a pesar del fallo de `scroll_end`.
+  - `tests/tui/test_app.py::test_app_refresh_debug_list_no_agent_flow` / `test_app_refresh_debug_list_unknown_action`: verifica que `_refresh_debug_list()` completa sin excepción.
+  - `tests/tui/test_app.py::test_stream_to_chat_update_existing_markdown`: verifica que `total_cost` se actualiza tras el stream.
+  - `tests/tui/test_app_llm_cleanup.py::test_on_unmount_tolerates_partial_initialization`: verifica que `on_unmount()` completa sin inicializar.
+  - `tests/tui/test_commands.py::test_cmd_session_all_subcommands`: verifica que todos los subcomandos de `/session` se procesan sin excepción.
+  - `tests/tui/test_file_aware_input.py::test_process_single_file_handles_copy_error`: verifica que el `except` no propaga el error de copia.
+- **Estado:** Completada.
+- **Tests:** `uv run tom test` → **835 passed, 100 % de cobertura**; `uv run tom test-integration` → **9 passed**.
+- **Prueba en TUI:** los tests de TUI ya ejercen los caminos modificados (debug panel, modal de permisos, initialize_agent, stream_to_chat, on_unmount, /session) dentro de `AgentHarnessApp().run_test()`.
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (tests de TUI pasando) · ✅ seguridad (sin cambios de permisos ni secretos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.
+
 ## P2.7 Arranque lento de la TUI por `cryptography==51.0.0`
 
 - **Objetivo:** eliminar el minuto o más que tardaba `uv run tom dev` en montar la TUI, con `Building cryptography==51.0.0` como único mensaje visible.

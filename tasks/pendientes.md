@@ -11,11 +11,7 @@ Sin tareas pendientes.
 
 ## P1 — Funcionales y estabilidad
 
-### P1.1 `uv.lock` ignorado en `.gitignore` pero requerido para reproducibilidad
-- **Objetivo:** resolver la contradicción en `.gitignore`: la línea 20 ignora `uv.lock`, pero las líneas 45-46 indican que debe subirse para asegurar versiones idénticas de dependencias en todos los entornos.
-- **Criterio de aceptación:** `uv.lock` trackeado por git y `.gitignore` actualizado para no ignorarlo.
-- **Prueba en TUI prevista:** `N/A` (cambio de configuración de repo, sin superficie TUI).
-- **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.
+Sin tareas pendientes.
 
 ## P2 — Calidad, tests y tooling
 

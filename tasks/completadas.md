@@ -453,3 +453,12 @@
 - **Tests:** `uv run tom test` → **746 passed, 100 % de cobertura**; `uv run tom test-integration` → **9 passed**; `uv run python -m pytest tests/ -q -W error::RuntimeWarning --cov=app --cov-report=term --cov-fail-under=100` → **746 passed, sin warnings, 100 % real**. El primer experimento con el mock de `wait_for` generaba dos warnings de coroutine no esperada; se sustituyó por un timeout real con un proceso lento y desaparecieron.
 - **Prueba en TUI:** ejecutada con `LLM_PROVIDER=fake`, `MEMORY_BACKEND=memory`, `LOG_LEVEL=DEBUG` y `AgentHarnessApp().run_test()` en un directorio temporal: `BashTool` con `sleep 2` y timeout de 0,2 s devolvió «Timeout de 0.2s excedido.» y el proceso quedó con `returncode=-9` (reclamado); `/model fake-model` cerró exactamente una vez el cliente anterior y el dashboard mostró `fake (fake-model)` con estado «Listo»; F1 mostró `#3 ... • DEBUG • Cliente LLM cerrado: Trackable...`; al salir de `run_test`, el `close()` del crítico contra un `AsyncOpenAI` simulado registró una llamada. Sin excepciones ni warnings.
 - **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (piloto Textual con `/model`, apagado y subprocess real) · ✅ seguridad (sin secretos, cierre defensivo, no se toca `BaseLLM`) · ✅ docs · ✅ commiteado con aprobación explícita del usuario; `.harness/hooks.json` quedó fuera.
+
+## P1.1 `uv.lock` trackeado en git para reproducibilidad
+
+- **Objetivo:** resolver la contradicción en `.gitignore`: la línea 20 ignoraba `uv.lock`, pero las líneas 44-45 indicaban que debe subirse para asegurar versiones idénticas de dependencias en todos los entornos.
+- **Diseño elegido:** eliminar la línea `uv.lock` de `.gitignore` (línea 20), manteniendo el comentario en la línea 45 que documenta la decisión. `uv.lock` ya existía en el filesystem (262 KB) pero no estaba trackeado por git.
+- **Estado:** Completada. Cambio en `.gitignore` (línea 20 eliminada). `uv.lock` ya no está ignorado por `git check-ignore`.
+- **Tests:** `uv run tom test` → **835 passed, 100 % de cobertura**. Sin regressiones.
+- **Prueba en TUI:** `N/A` — cambio de configuración de repositorio, sin superficie TUI. Verificación: `git check-ignore uv.lock` devuelve que no está ignorado.
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (N/A justificado) · ✅ seguridad (sin secretos ni cambios de permisos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.

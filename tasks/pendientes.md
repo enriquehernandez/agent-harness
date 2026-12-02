@@ -11,13 +11,6 @@ Sin tareas pendientes.
 
 ## P1 — Funcionales y estabilidad
 
-### P1.3 Rate limiting y circuit breaker por proveedor de LLM
-
-- **Objetivo:** evitar que un proveedor de LLM caído o sobrecargado (429/503/timeout) bloquee al agente durante minutos reintentando sin control. Añadir rate limiting por proveedor y un circuit breaker que se abra tras N fallos consecutivos y falle rápido.
-- **Criterio de aceptación:** tras N errores consecutivos de un proveedor, las siguientes llamadas fallan inmediatamente con un mensaje claro sin consultar al proveedor; el circuit breaker se cierra automáticamente tras un tiempo de espera; el comportamiento es configurable por proveedor.
-- **Prueba en TUI prevista:** arrancar TUI con `uv run python -m app.main`, `LLM_PROVIDER=fake`, inyectar fallos repetidos en el proveedor y verificar que el circuit breaker se abre y el agente responde sin bloquearse.
-- **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.
-
 ### P1.4 Métricas de latencia en el dashboard de la TUI
 
 - **Objetivo:** el dashboard actual muestra tokens y coste, pero no latencia. Añadir tiempo de respuesta por llamada LLM, por herramienta MCP y por hook, visible en el dashboard y en el panel de debug (F1).

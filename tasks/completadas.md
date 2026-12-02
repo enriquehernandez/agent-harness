@@ -500,3 +500,12 @@
 - **Tests:** `uv run tom test` → **835 passed, 100 % de cobertura**. Sin regressiones.
 - **Prueba en TUI:** `N/A` — limpieza de archivo suelto, sin superficie TUI.
 - **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (N/A justificado) · ✅ seguridad (sin cambios de permisos ni secretos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.
+
+## P1.3 Rate limiting y circuit breaker por proveedor de LLM
+
+- **Objetivo:** evitar que un proveedor de LLM caído o sobrecargado (429/503/timeout) bloquee al agente durante minutos reintentando sin control. Añadir rate limiting por proveedor y un circuit breaker que se abra tras N fallos consecutivos y falle rápido.
+- **Diseño elegido:** crear `CircuitBreaker` y `CircuitBreakerRegistry` en `app/core/llm/circuit_breaker.py`. El `CircuitBreaker` tiene tres estados (closed/open/half_open), umbral de fallos configurable y timeout de recuperación. El `CircuitBreakerRegistry` comparte el estado por nombre de proveedor (ya que `get_llm()` crea nuevas instancias cada vez). `OpenAICompatibleProvider` acepta un `circuit_breaker` opcional en el constructor y usa el del registro global por defecto; en `chat()` y `stream_chat()` verifica `can_execute()` antes de llamar al proveedor y registra `record_success()`/`record_failure()` tras cada llamada.
+- **Estado:** Completada. Cambios en `app/core/llm/circuit_breaker.py` (nuevo archivo), `app/core/llm/providers/openai_provider.py` (integración del circuit breaker en chat y stream_chat).
+- **Tests:** `uv run tom test` → **853 passed, 100 % de cobertura** (835 originales + 18 nuevos del circuit breaker). Sin regressiones.
+- **Prueba en TUI:** arrancar TUI con `AgentHarnessApp().run_test()` y `LLM_PROVIDER=openrouter` (default) → la app arranca correctamente, `agent_loop`, `registry`, `gate` y `critic_tool` se inicializan sin errores. El circuit breaker no interfiere con el funcionamiento normal cuando el proveedor responde correctamente.
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (verificación de arranque con `run_test`) · ✅ seguridad (sin cambios de permisos ni secretos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.

@@ -3,6 +3,7 @@ from typing import Any, AsyncIterator, Optional
 from openai import AsyncOpenAI
 from ..base import BaseLLM, LLMResponse
 from app.core.logger import logger
+from ..circuit_breaker import circuit_breaker_registry, CircuitBreaker
 
 
 def _supports_prompt_caching(model: str) -> bool:
@@ -54,6 +55,7 @@ class OpenAICompatibleProvider(BaseLLM):
         base_url: Optional[str] = None,
         context_window: int = 128000,
         max_output_tokens: Optional[int] = None,
+        circuit_breaker: CircuitBreaker | None = None,
         **client_kwargs: Any,
     ):
         # `max_tokens` era antes la ventana de contexto, no el límite de
@@ -69,6 +71,11 @@ class OpenAICompatibleProvider(BaseLLM):
             **client_kwargs,
         )
         self.model_name = model
+        # Circuit breaker compartido por nombre de proveedor. Si no se pasa
+        # uno explícito, se usa el del registro global.
+        self._circuit_breaker = circuit_breaker or circuit_breaker_registry.get_or_create(
+            model
+        )
 
     def _request_kwargs(self, kwargs: dict[str, Any]) -> dict[str, Any]:
         """Añade el límite de salida solo si se configuró explícitamente."""
@@ -104,6 +111,16 @@ class OpenAICompatibleProvider(BaseLLM):
                     ],
                 }
 
+        # 🔥 CIRCUIT BREAKER: rechazar inmediatamente si el proveedor está bloqueado.
+        cb = self._circuit_breaker
+        if not cb.can_execute():
+            raise Exception(
+                f"⚠️ Circuit breaker abierto para {self.model}. "
+                f"Proveedor temporalmente no disponible tras "
+                f"{cb.failure_count} fallos consecutivos. "
+                f"Intenta de nuevo más tarde o cambia de modelo con /model."
+            )
+
         try:
             response = await self.client.chat.completions.create(
                 model=self.model,
@@ -112,6 +129,7 @@ class OpenAICompatibleProvider(BaseLLM):
                 **self._request_kwargs(kwargs),
             )
         except Exception as e:
+            cb.record_failure()
             error_str = str(e)
             if "503" in error_str or "Provider returned error" in error_str:
                 raise Exception(
@@ -119,6 +137,8 @@ class OpenAICompatibleProvider(BaseLLM):
                     f"Intenta de nuevo en unos segundos o cambia de modelo con /model."
                 )
             raise e
+
+        cb.record_success()
 
         choice = response.choices[0]
         msg = choice.message
@@ -165,93 +185,115 @@ class OpenAICompatibleProvider(BaseLLM):
         # la recepción de tokens, y creaba un Task propio que rompía el contexto
         # de OTel/Langfuse al cancelarse. Los timeouts reales están en
         # AgentLoop.stream y en la TUI.
-        stream = await self.client.chat.completions.create(
-            model=self.model,
-            messages=messages,
-            tools=tools,
-            stream=True,
-            stream_options={"include_usage": True},
-            **self._request_kwargs(kwargs),
-        )
 
-        # 🔥 Acumulamos los tool_calls mientras llegan por partes. Un dict
-        # por índice admite proveedores que omiten `index` o que lo dejan
-        # con huecos; una lista daba por hecho que llegaban en orden.
-        current_tool_calls: dict[int, dict[str, str]] = {}
-        used_ids: set[str] = set()
-        last_index: int | None = None
-        final_usage = {}
+        # 🔥 CIRCUIT BREAKER: rechazar inmediatamente si el proveedor está bloqueado.
+        cb = self._circuit_breaker
+        if not cb.can_execute():
+            raise Exception(
+                f"⚠️ Circuit breaker abierto para {self.model}. "
+                f"Proveedor temporalmente no disponible tras "
+                f"{cb.failure_count} fallos consecutivos. "
+                f"Intenta de nuevo más tarde o cambia de modelo con /model."
+            )
 
-        def slot_for(tc: Any) -> int:
-            """Resuelve el call al que pertenece un delta, con o sin índice."""
-            nonlocal last_index
-            index = tc.index if isinstance(tc.index, int) else None
-            function = getattr(tc, "function", None)
-            raw_id = getattr(tc, "id", None)
-            raw_id = raw_id if isinstance(raw_id, str) and raw_id else None
-            name = getattr(function, "name", None)
-            name = name if isinstance(name, str) and name else None
+        try:
+            stream = await self.client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                tools=tools,
+                stream=True,
+                stream_options={"include_usage": True},
+                **self._request_kwargs(kwargs),
+            )
+        except Exception as e:
+            cb.record_failure()
+            raise e
 
-            if index is None and raw_id:
-                for existing, entry in current_tool_calls.items():
-                    if entry["id"] == raw_id:
-                        index = existing
-                        break
-            # Sin id ni nombre, el fragmento continúa el último call abierto.
-            if index is None and not name and last_index is not None:
-                index = last_index
-            if index is None:
-                index = max(current_tool_calls, default=-1) + 1
+        try:
+            # 🔥 Acumulamos los tool_calls mientras llegan por partes. Un dict
+            # por índice admite proveedores que omiten `index` o que lo dejan
+            # con huecos; una lista daba por hecho que llegaban en orden.
+            current_tool_calls: dict[int, dict[str, str]] = {}
+            used_ids: set[str] = set()
+            last_index: int | None = None
+            final_usage = {}
 
-            entry = current_tool_calls.setdefault(
-                index, {"id": raw_id or "", "name": name or "",
-                        "arguments": ""})
-            if raw_id:
-                entry["id"] = raw_id
-            if name:
-                entry["name"] = name
-            arguments = getattr(function, "arguments", None)
-            if arguments:
-                entry["arguments"] += arguments
-            last_index = index
-            return index
+            def slot_for(tc: Any) -> int:
+                """Resuelve el call al que pertenece un delta, con o sin índice."""
+                nonlocal last_index
+                index = tc.index if isinstance(tc.index, int) else None
+                function = getattr(tc, "function", None)
+                raw_id = getattr(tc, "id", None)
+                raw_id = raw_id if isinstance(raw_id, str) and raw_id else None
+                name = getattr(function, "name", None)
+                name = name if isinstance(name, str) and name else None
 
-        async for chunk in stream:
-            if hasattr(chunk, "usage") and chunk.usage:
-                final_usage = {
-                    "prompt_tokens": chunk.usage.prompt_tokens,
-                    "completion_tokens": chunk.usage.completion_tokens,
-                    "total_tokens": chunk.usage.total_tokens,
+                if index is None and raw_id:
+                    for existing, entry in current_tool_calls.items():
+                        if entry["id"] == raw_id:
+                            index = existing
+                            break
+                # Sin id ni nombre, el fragmento continúa el último call abierto.
+                if index is None and not name and last_index is not None:
+                    index = last_index
+                if index is None:
+                    index = max(current_tool_calls, default=-1) + 1
+
+                entry = current_tool_calls.setdefault(
+                    index, {"id": raw_id or "", "name": name or "",
+                            "arguments": ""})
+                if raw_id:
+                    entry["id"] = raw_id
+                if name:
+                    entry["name"] = name
+                arguments = getattr(function, "arguments", None)
+                if arguments:
+                    entry["arguments"] += arguments
+                last_index = index
+                return index
+
+            async for chunk in stream:
+                if hasattr(chunk, "usage") and chunk.usage:
+                    final_usage = {
+                        "prompt_tokens": chunk.usage.prompt_tokens,
+                        "completion_tokens": chunk.usage.completion_tokens,
+                        "total_tokens": chunk.usage.total_tokens,
+                    }
+
+                delta = chunk.choices[0].delta if chunk.choices else None
+                if not delta:
+                    continue
+
+                # 1. Emitimos texto
+                if delta.content:
+                    yield delta.content
+
+                # 2. Acumulamos tool_calls
+                if delta.tool_calls:
+                    for tc in delta.tool_calls:
+                        slot_for(tc)
+
+            # 🔥 Al terminar el stream sin excepciones, registramos éxito.
+            cb.record_success()
+
+            # 🔥 Emitimos los tool_calls completos
+            for index in sorted(current_tool_calls):
+                tc = current_tool_calls[index]
+                if not tc["name"]:
+                    continue
+                yield {
+                    "type": "tool_call",
+                    "id": _unique_tool_call_id(tc["id"], tc["name"], used_ids),
+                    "name": tc["name"],
+                    "arguments": _parse_tool_arguments(tc["name"], tc["arguments"]),
                 }
 
-            delta = chunk.choices[0].delta if chunk.choices else None
-            if not delta:
-                continue
-
-            # 1. Emitimos texto
-            if delta.content:
-                yield delta.content
-
-            # 2. Acumulamos tool_calls
-            if delta.tool_calls:
-                for tc in delta.tool_calls:
-                    slot_for(tc)
-
-        # 🔥 Al terminar el stream, emitimos los tool_calls completos
-        for index in sorted(current_tool_calls):
-            tc = current_tool_calls[index]
-            if not tc["name"]:
-                continue
-            yield {
-                "type": "tool_call",
-                "id": _unique_tool_call_id(tc["id"], tc["name"], used_ids),
-                "name": tc["name"],
-                "arguments": _parse_tool_arguments(tc["name"], tc["arguments"]),
-            }
-
-        # 🔥 Emitimos el usage final (para el AgentLoop)
-        if final_usage:
-            yield {"type": "usage", "usage": final_usage}
+            # 🔥 Emitimos el usage final (para el AgentLoop)
+            if final_usage:
+                yield {"type": "usage", "usage": final_usage}
+        except Exception as e:
+            cb.record_failure()
+            raise e
 
     async def close(self) -> None:
         """Libera la conexión HTTP del cliente OpenAI subyacente."""

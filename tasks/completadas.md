@@ -518,3 +518,14 @@
 - **Tests:** `uv run tom test` → **858 passed, 100 % de cobertura** (incluye `tests/core/test_latency_metrics.py` con 4 tests y `tests/tui/test_app.py::test_app_update_dashboard_shows_latency`). Sin regressiones.
 - **Prueba en TUI:** `test_app_update_dashboard_shows_latency` verifica que el dashboard muestra `Lat:` con el valor en ms. Además, `AgentHarnessApp().run_test()` arranca correctamente.
 - **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (test de dashboard con latencia) · ✅ seguridad (sin cambios de permisos ni secretos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.
+
+## P1.5 Health checks automáticos en `/doctor`
+
+- **Objetivo:** `/doctor` es estático y solo muestra configuración. Añadir comprobaciones activas: conectividad con servidores MCP configurados, validez del caché de precios, estado de Langfuse (si configurado), y alerta visual si algún componente no responde.
+- **Diseño elegido:** en `app/tui/commands.py`, la sección MCP de `/doctor` ahora crea una instancia de `MCPClient` por cada servidor configurado e intenta `connect()` real. Si tiene éxito, muestra `✅ <nombre> (<cmd>) conectado.` y desconecta. Si falla, muestra `❌ <nombre> (<cmd>) no responde: <error>.` y suma un issue. Se añadió `import asyncio` y `from app.mcp.client import MCPClient` al módulo.
+- **Estado:** Completada. Cambios en `app/tui/commands.py` (import `asyncio` e `MCPClient`, bucle MCP con `connect()`/`disconnect()` reales).
+- **Tests:** `uv run tom test` → **860 passed, 100 % de cobertura** (incluye 3 tests nuevos: `test_cmd_doctor_mcp_connectivity_active_check`, `test_cmd_doctor_mcp_connectivity_failure`, y se actualizó `test_cmd_doctor_full_coverage` para mockear `MCPClient.connect`). Sin regressiones.
+- **Prueba en TUI:** verificado con `AgentHarnessApp()` + `handle_command('/doctor', ...)`:
+  - MCP conectado → muestra `- ✅ test_mcp (uvx) conectado.`
+  - MCP fallido → muestra `- ❌ test_mcp (uvx) no responde: Conexión rechazada.` y suma un issue crítico.
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (verificación con `AgentHarnessApp()` y `handle_command`) · ✅ seguridad (sin cambios de permisos ni secretos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.

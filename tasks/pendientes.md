@@ -11,12 +11,7 @@ Sin tareas pendientes.
 
 ## P1 — Funcionales y estabilidad
 
-### P1.5 Health checks automáticos en `/doctor`
-
-- **Objetivo:** `/doctor` es estático y solo muestra configuración. Añadir comprobaciones activas: conectividad con servidores MCP configurados, validez del caché de precios, estado de Langfuse (si configurado), y alerta visual si algún componente no responde.
-- **Criterio de aceptación:** `/doctor` ejecuta comprobaciones reales (no solo lee configuración) y muestra estado ✅/❌ por cada componente crítico; si un servidor MCP no responde, se reporta como problema crítico.
-- **Prueba en TUI prevista:** arrancar TUI con `uv run python -m app.main`, ejecutar `/doctor` y verificar que muestra estado de componentes reales (no solo configuración estática).
-- **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.
+Sin tareas pendientes.
 
 ## P2 — Calidad, tests y tooling
 

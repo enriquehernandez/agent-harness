@@ -1,3 +1,4 @@
+import asyncio
 import json
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from app.core.llm.registry import list_providers
 from app.core.llm.base import BaseLLM
 from app.core.llm import close_llm, get_llm
 from app.core.pricing import get_pricing
+from app.mcp.client import MCPClient
 
 
 # Códigos de respuesta de un solo uso: se inyectan en la siguiente pregunta y
@@ -173,7 +175,18 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
                     txt += "- ⚠️ No hay servidores MCP configurados.\n"
                 for name, conf in servers.items():
                     cmd = conf.get("command", "")
-                    txt += f"- ✅ `{name}` (`{cmd}`)\n"
+                    args = conf.get("args", [])
+                    env = conf.get("env")
+                    allowed_env = conf.get("allowed_env")
+                    client = MCPClient(
+                        command=cmd, args=args, env=env, allowed_env=allowed_env)
+                    try:
+                        await client.connect()
+                        txt += f"- ✅ `{name}` (`{cmd}`) conectado.\n"
+                        await client.disconnect()
+                    except Exception as e:
+                        txt += f"- ❌ `{name}` (`{cmd}`) no responde: {e}.\n"
+                        issues += 1
             except Exception as e:
                 txt += f"- ❌ Error parseando `mcp_config.json`: {e}\n"
                 issues += 1

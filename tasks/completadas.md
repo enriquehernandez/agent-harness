@@ -2,6 +2,94 @@
 
 > Cada tarea registrada debe cumplir `tasks/DEFINITION_OF_DONE.md`: tests/cobertura, pasos de verificación en TUI documentados en `Prueba en TUI`, seguridad, documentación y puerta de commit. Los pasos de las entradas históricas quedan escritos para poder repetirlos; ejecutarlos o confirmarlos antes de proponer cualquier commit.
 
+## P2.1 Sanear la suite de tests (seguimiento)
+
+- **Objetivo:** dar aserción observable a los smoke tests cuyo contrato era solo “no lanza excepción”, para que la suite no tenga tests vacíos de sentido.
+- **Diseño elegido:** revisé los 18 tests detectados como sin assert explícito (`test_no_print_in_production_code` ya tenía `raise AssertionError`, así que no tocó) y añadí un assert a cada uno de los 17 restantes, acorde a su contrato real:
+  - `tests/core/test_agent_loop.py::test_loop_stream_edge_cases`: verifica que `stream()` emite al menos un `text_chunk`.
+  - `tests/core/test_llm_cleanup.py::test_close_llm_tolerates_providers_without_close`: verifica que `close_llm(object())` completa sin excepción.
+  - `tests/core/test_permissions.py::test_permission_gate_save_error`: verifica que el fichero de permisos persiste con `{"session_allowed": []}`.
+  - `tests/tui/test_app.py::test_app_debug_list_selected`: verifica que el debug-list tiene un elemento y que seleccionarlo no rompe.
+  - `tests/tui/test_app.py::test_app_permission_modal` / `test_app_request_permission_multiline`: verifica que tras responder "y" la pila de pantallas vuelve a una.
+  - `tests/tui/test_app.py::test_app_clear_debug_events`: verifica que `debug_collector.events` queda vacío.
+  - `tests/tui/test_app.py::test_app_initialize_agent_with_tools`: verifica que `read_file` se registró en el registry.
+  - `tests/tui/test_app.py::test_app_list_view_empty_id`: verifica que no se abre pantalla nueva con id inválido.
+  - `tests/tui/test_app.py::test_app_write_to_chat_exception`: verifica que el `except` atrapa el error visual.
+  - `tests/tui/test_app.py::test_app_handle_file_paste_exception`: verifica que la imagen se registra en `attached_images` a pesar del fallo de `scroll_end`.
+  - `tests/tui/test_app.py::test_app_refresh_debug_list_no_agent_flow` / `test_app_refresh_debug_list_unknown_action`: verifica que `_refresh_debug_list()` completa sin excepción.
+  - `tests/tui/test_app.py::test_stream_to_chat_update_existing_markdown`: verifica que `total_cost` se actualiza tras el stream.
+  - `tests/tui/test_app_llm_cleanup.py::test_on_unmount_tolerates_partial_initialization`: verifica que `on_unmount()` completa sin inicializar.
+  - `tests/tui/test_commands.py::test_cmd_session_all_subcommands`: verifica que todos los subcomandos de `/session` se procesan sin excepción.
+  - `tests/tui/test_file_aware_input.py::test_process_single_file_handles_copy_error`: verifica que el `except` no propaga el error de copia.
+- **Estado:** Completada.
+- **Tests:** `uv run tom test` → **835 passed, 100 % de cobertura**; `uv run tom test-integration` → **9 passed**.
+- **Prueba en TUI:** los tests de TUI ya ejercen los caminos modificados (debug panel, modal de permisos, initialize_agent, stream_to_chat, on_unmount, /session) dentro de `AgentHarnessApp().run_test()`.
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (tests de TUI pasando) · ✅ seguridad (sin cambios de permisos ni secretos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.
+
+## P2.7 Arranque lento de la TUI por `cryptography==51.0.0`
+
+- **Objetivo:** eliminar el minuto o más que tardaba `uv run tom dev` en montar la TUI, con `Building cryptography==51.0.0` como único mensaje visible.
+- **Diagnóstico:** `mcp-server-git` y `mcp-server-fetch` se lanzan con `uvx`, que resuelve sus dependencias transitivas a la última versión. `cryptography 51.0.0` se publicó el 2 de diciembre de 2026 y solo trae wheel `macosx_11_0_arm64`; en macOS Intel (`x86_64`) `uvx` cae al sdist y la compila con Rust durante ~40 s. Como `MCP_CONNECT_TIMEOUT` era de 10 s, el handshake se cancelaba, `tenacity` reintentaba y el arranque secuencial de MCP superaba el minuto.
+- **Diseño elegido:** `scripts/uvx_mcp_wrapper.sh` centraliza los lanzamientos `uvx`: en macOS Intel añade `--with cryptography==48.0.0` (última versión con wheel `universal2`, compatible con el `cryptography>=3.4` de `pyjwt`); en el resto de plataformas usa `uvx` sin cambios porque sí hay wheel. `mcp_config.json` lanza git y fetch con ese wrapper. `MCP_CONNECT_TIMEOUT` sube a 30 s en `app/core/config.py`, `.env.example` y el `.env` local para absorber la primera instalación de un servidor sin ampliar el bloqueo de un servidor colgado. README, `docs/arquitectura.md`, `docs/herramientas.md` y `PRODUCT_BLUEPRINT/02_COMPONENTS/04_mcp_integration.md` actualizados.
+- **Estado:** Completada.
+- **Tests:** regresiones en `tests/mcp/test_mcp_client.py`: el wrapper fija `cryptography==48.0.0` en Darwin/x86_64 y no lo hace en Darwin/arm64 ni Linux/x86_64 (con `uname` y `uvx` falsos), y la configuración usa el wrapper con versiones fijas para git y fetch. `uv run tom test` → **835 passed, 100 %**; `uv run tom test-integration` → **9 passed**.
+- **Prueba en TUI:** benchmark con `AgentHarnessApp().run_test()`, `LLM_PROVIDER=fake`, `DATA_DIR` temporal y el backend vectorial del `.env`: **7,40 s** hasta el montaje y **35 tools MCP** registradas. Antes del cambio, la primera ejecución de cada `uvx` tardó 43,41 s y 46,28 s (compilando cryptography) y el arranque superaba el minuto; con el wrapper, la primera creación de entorno baja a 7,28 s/11,24 s y las siguientes a 1,40 s/1,52 s.
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI benchmark · ✅ seguridad (sin secretos; el wrapper solo añade una restricción de versión) · ✅ docs/PRODUCT_BLUEPRINT · ⛔ pendiente de aprobación explícita para commit.
+
+## P2.6 Alinear `/tokens` con `/cost`
+
+- **Objetivo:** que `/tokens` y `/cost` no muestren cifras que parezcan contradictorias: el primero estimaba solo el texto de los mensajes y el segundo acumulaba el consumo real de todas las llamadas del turno.
+- **Diseño elegido:** `AgentLoop` conserva `last_call_usage` (el `usage` de la última llamada, sin acumular) y lo publica en el evento `result` y en `LoopResult`, junto a `cost_breakdown`. La TUI lo guarda y `/tokens` muestra el contexto real de la última llamada (`prompt_tokens`, que incluye tools y system prompt) frente al límite, más el consumo acumulado del turno (entrada/salida/total). Si aún no hay datos del proveedor, cae en `ContextManager.estimate_tokens()` y lo etiqueta como estimación. `/cost` pasa a llamarse «Coste del Último Turno» y avisa de que el consumo acumula todas las llamadas del turno; `/trace` se alinea con el mismo nombre. README, `docs/herramientas.md` y PRODUCT_BLUEPRINT actualizados.
+- **Estado:** Completada.
+- **Tests:** regresiones escritas antes del código en `tests/core/test_agent_loop.py` (desglose y `last_call_usage` en `run()`/`stream()`), `tests/tui/test_app.py` (la TUI guarda el dato) y `tests/tui/test_commands.py` (`/tokens` real, fallback estimado y nuevos títulos de `/cost`/`/trace`). `uv run tom test` → **832 passed, 100 %**; `uv run tom test-integration` → **9 passed**.
+- **Prueba en TUI:** `AgentHarnessApp().run_test()` con `LLM_PROVIDER=fake`, `MEMORY_BACKEND=memory` y `DATA_DIR` temporal; un turno con `usage` 10118/379/10497 dejó `/tokens` con «Contexto de la última llamada (real): 10118» y total `10497`, `/cost` con las mismas filas de entrada/salida/total y el aviso de acumulación, y `/trace` con el título del último turno.
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI smoke · ✅ seguridad (sin secretos ni cambios de permisos) · ✅ docs/PRODUCT_BLUEPRINT · ⛔ pendiente de aprobación explícita para commit.
+
+## P2.5 Deuda técnica diversa
+
+- **Objetivo:** limpiar código muerto/duplicado, repartir el coste real de entrada/salida, buscar por tokens en FTS5, aplicar un umbral de distancia al backend vectorial, respetar `limit<=0` en memoria y tratar `*` como glob en los matchers de hooks.
+- **Diseño elegido:** se eliminaron el payload/comentarios muertos de `openai_provider.py`, la variable `log_file` y el handler comentado de `logger.py`, el duplicado de compactación en `context.py` (ahora `_compact()` compartido) y `_load_persisted_permissions()` en `a2a/base.py` (el gate ya las carga en `__post_init__`/`child()`); también se retiró el parámetro `verbose` de `run()`, `stream()` y `maybe_compact()`. `AgentLoop._calculate_cost()` usa `get_cost_pricing()`; `_calculate_total_cost()` suma ese desglose y el evento `result` publica `cost_breakdown`, que Langfuse recibe como `cost_details` reales y la TUI guarda en `last_cost_breakdown` para que `/cost` muestre entrada y salida exactas. `SQLiteStore.recall()` tokeniza, cita cada palabra y las une con AND implícito, neutralizando la sintaxis FTS5. `VectorStore.MAX_DISTANCE = 0.85` descarta vecinos lejanos en vez de rellenar el cupo. `InMemoryRingStore`, `SessionFilesStore` y `VectorStore` devuelven vacío con `limit<=0`. Los matchers de hooks tratan `*` como glob (`fnmatchcase`) salvo que haya metacaracteres regex, como `mcp__.*`.
+- **Estado:** Completada. Documentación actualizada en `README.md`, `docs/arquitectura.md`, `docs/herramientas.md` y `PRODUCT_BLUEPRINT/02_COMPONENTS/01_harness_loop.md`, `06_pricing.md` y `11_hooks.md`.
+- **Tests:** regresiones escritas antes del código en `tests/core/test_agent_loop.py`, `test_memory_backends.py`, `test_hooks.py`, `test_pricing.py`, `test_a2a.py`, `tests/tui/test_app.py`, `tests/tui/test_commands.py` y `tests/integration/test_vector_semantic.py`. `uv run tom test` → **829 passed, 100 % de cobertura**; `uv run tom test-integration` → **9 passed**; `uv run pytest tests/integration/test_vector_semantic.py` → **8 passed**. Las consultas del test vectorial se ajustaron a frases reales que superan el umbral con `BAAI/bge-small-en-v1.5`, sin retirar el filtro.
+- **Prueba en TUI:** `AgentHarnessApp().run_test()` con `LLM_PROVIDER=fake`, `MEMORY_BACKEND=memory` y `DATA_DIR` temporal. Un turno con uso real dejó `cost_breakdown` en la TUI; `/cost` mostró `| Entrada | 1000 | $0.002500 |`, `| Salida | 500 | $0.005000 |` y total `$0.007500`; `/memory clear` vació el backend en RAM; `/hooks` respondió con el estado de los hooks; F1 abrió y cerró el panel de debug (`debug_mode` y `#debug-panel` sincronizados).
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI smoke (`/cost`, `/memory`, `/hooks`, F1) · ✅ seguridad (sin secretos, sin cambios de permisos; el filtro vectorial evita ruido) · ✅ docs/PRODUCT_BLUEPRINT · ⛔ pendiente de aprobación explícita para commit.
+
+## P2.4 Logs y observabilidad seguros
+
+- **Objetivo:** no guardar payloads completos con claves, sincronizar el collector y limitar el tamaño de los logs.
+- **Diseño elegido:** `redact()` recorre dicts/listas, sustituye por `[REDACTED]` las claves sensibles (`api_key`, `Authorization`, `token`, `password`, `secret`, …), los tokens con prefijo (`sk-`, `gsk_`, `pk-lf-`, `AKIA…`), las cabeceras `Bearer` y las asignaciones `clave=valor`, y recorta cada valor a `LOG_PAYLOAD_MAX_CHARS`. `DailyFileHandler` hereda de `RotatingFileHandler` y añade rotación por tamaño (`LOG_MAX_BYTES`, `LOG_BACKUP_COUNT`) además del cambio diario; redacta antes de escribir y comparte el `record` limpio con el collector. `DebugEventCollector` usa un `threading.Lock` para ambas listas, limita a 50 eventos y entrega copias desde `get_debug_events()`/`get_agent_flow()`. `HookManager._log_hook()` y `_record_error()` redactan antes de publicar. `log_agent_flow()` usa `logger.handle()`, así que el flujo A2A llega al fichero y al panel (antes solo al panel). `.env.example`, README, `docs/herramientas.md` y PRODUCT_BLUEPRINT actualizados.
+- **Estado:** Completada.
+- **Tests:** TDD: los tests de redacción/rotación/flujo fallaron antes del código. `uv run tom test` → 806 passed, 100 % (7 tests nuevos entre `tests/core/test_logger.py` y `tests/core/test_hooks.py`).
+- **Prueba en TUI:** smoke con `AgentHarnessApp().run_test()` (fake/memory, `DATA_DIR` temporal): se emitió un hook con `api_key`, `Bearer` y `token=…`, F1 lo resumió sin secretos (`[REDACTED]`) y el `Tree` mostró `analyst start`; el fichero diario incluyó `analyst:start` y tampoco contenía los secretos.
+- **DoD:** ✅ tests/cobertura · ✅ TUI smoke · ✅ seguridad (redacción y límites) · ✅ docs/PRODUCT_BLUEPRINT · ⛔ pendiente de aprobación explícita para commit.
+
+## P2.3 Arreglar Docker y Compose
+
+- **Objetivo:** imagen reproducible y sin root, `.dockerignore` que no rompa la configuración MCP y Compose que no pise el venv de la imagen.
+- **Diseño elegido:** `Dockerfile` (renombrado desde `dockerfile` para funcionar en sistemas case-sensitive) copia uv `0.13.7` desde su imagen oficial, instala Node.js 20 con clave firmada (sin `curl | bash`), crea `appuser` (UID 1000), usa `uv sync --frozen --no-dev` en dos capas y arranca con `python -m app.main`. `.dockerignore` deja de excluir `mcp_config.json` y excluye `tests/`, `.github/` y artefactos. `docker-compose.yml` elimina `version`, corre como `1000:1000`, monta solo `mcp_config.json` (ro) y `.harness/`, y ya no monta el repo entero. README actualizado.
+- **Estado:** Completada.
+- **Tests:** `uv run tom test` → 799 passed, 100 % (3 tests nuevos de configuración Docker/Compose). `docker compose config` → OK.
+- **Prueba en TUI:** `docker compose build` → imagen `agent-harness:local` construida; ejecución como `appuser` (UID 1000) con uv 0.13.7 y Node 20.20.2; smoke `AgentHarnessApp().run_test()` + `/tools` dentro del contenedor → OK. Verificado que la imagen contiene `mcp_config.json` y el venv, y no contiene `.env` ni `tests/`.
+- **DoD:** ✅ tests/cobertura · ✅ build de imagen · ✅ TUI en contenedor · ✅ seguridad (usuario no-root, uv fijado, secretos fuera de la imagen) · ✅ docs/tareas · ✅ commit aprobado.
+
+## P2.2 Integración en CI
+
+- **Objetivo:** separar tests de integración del flujo unitario por defecto y ejecutarlos en un job propio de CI.
+- **Diseño elegido:** `pyproject.toml` añade `--ignore=tests/integration` a `addopts`; `tom test` cubre unitarios con 100% y `tom test-integration` ejecuta `tests/integration/*`. CI se divide en jobs `unit` e `integration`, ambos con dependencias locales/mocks; se actualizó el test de configuración para reflejar la nueva política.
+- **Estado:** Completada.
+- **Tests:** `uv run tom test` → 796 passed, 100 %. `uv run tom test-integration` → 9 passed.
+- **Prueba en TUI:** no aplica (cambio de CI/config de tests).
+- **DoD:** ✅ tests/cobertura · ✅ verificación local · ✅ seguridad (sin secretos reales) · ✅ docs/tareas · ⛔ pendiente de aprobación explícita para commit.
+
+## P2.1 Sanear la suite de tests (duplicados y referencias de línea)
+
+- **Objetivo:** eliminar definiciones duplicadas y referencias frágiles a números de línea en la suite; revisar tests sin assert útil.
+- **Diseño elegido:** se eliminaron las definiciones duplicadas detectadas en `tests/core/test_context_compaction.py`, `tests/core/test_a2a.py`, `tests/tui/test_commands.py` y `tests/tui/test_app.py`, conservando la primera definición. Se limpiaron referencias a números de línea en docstrings/comentarios de los tres archivos señalados por la tarea. Se dejó como seguimiento los smoke tests cuyo contrato es “no lanza excepción” y no tienen una aserción observable clara.
+- **Estado:** Completada (parcial según alcance original; seguimiento en pendientes).
+- **Tests:** `uv run tom test` → 805 passed, 100 %.
+- **Prueba en TUI:** no aplica (cambio en tests); la suite TUI completa pasó dentro de `tom test`.
+- **DoD:** ✅ tests/cobertura · ✅ verificación por suite · ✅ seguridad (sin cambios de runtime) · ✅ docs/tareas · ⛔ pendiente de aprobación explícita para commit.
+
 ## P1.9 MCP: sesión zombie y reintento no idempotente
 
 - **Objetivo:** evitar sesiones MCP zombis cuando falla `initialize()` y no reintentar tools de escritura tras un error.

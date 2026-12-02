@@ -1,5 +1,7 @@
 import json
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -38,21 +40,73 @@ def test_mcp_client_forwards_only_allowed_env(monkeypatch):
 def test_mcp_config_pins_external_tool_versions():
     """Los servidores externos usan versiones fijas, no `latest` implícito."""
     config = json.loads(Path("mcp_config.json").read_text(encoding="utf-8"))
-    uvx_packages = [
-        conf["args"][0]
+    uvx_wrapper = "scripts/uvx_mcp_wrapper.sh"
+    wrapper_packages = [
+        conf["args"][1]
         for conf in config["mcpServers"].values()
-        if conf["command"] == "uvx"
+        if conf["command"] == "bash" and conf["args"][0] == uvx_wrapper
     ]
 
-    assert uvx_packages
+    assert wrapper_packages == [
+        "mcp-server-git==2026.11.27", "mcp-server-fetch==2026.11.27"]
     assert all(re.fullmatch(r"[A-Za-z0-9._-]+==[A-Za-z0-9._-]+", package)
-               for package in uvx_packages)
+               for package in wrapper_packages)
+    assert not any(conf["command"] == "uvx"
+                   for conf in config["mcpServers"].values())
 
     wrapper = Path("scripts/filesystem_mcp_wrapper.sh").read_text(
         encoding="utf-8")
     assert re.search(
         r"@modelcontextprotocol/server-filesystem@[0-9]+\.[0-9]+\.[0-9]+",
         wrapper)
+
+
+def _run_uvx_wrapper(tmp_path, system: str, machine: str) -> list[str]:
+    """Ejecuta el wrapper con `uname`/`uvx` falsos para ver el comando final."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+
+    uname = bin_dir / "uname"
+    uname.write_text(
+        "#!/bin/bash\n"
+        "case \"$1\" in\n"
+        "  -s) echo \"$FAKE_UNAME_S\" ;;\n"
+        "  -m) echo \"$FAKE_UNAME_M\" ;;\n"
+        "esac\n",
+        encoding="utf-8",
+    )
+    uvx = bin_dir / "uvx"
+    uvx.write_text("#!/bin/bash\nprintf '%s\\n' \"$@\"\n", encoding="utf-8")
+    uname.chmod(0o755)
+    uvx.chmod(0o755)
+
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "FAKE_UNAME_S": system,
+        "FAKE_UNAME_M": machine,
+    }
+    result = subprocess.run(
+        ["bash", "scripts/uvx_mcp_wrapper.sh", "paquete==1.0"],
+        capture_output=True, text=True, env=env, check=True,
+    )
+    return result.stdout.splitlines()
+
+
+def test_uvx_mcp_wrapper_pins_cryptography_on_intel_mac(tmp_path):
+    """En macOS x86_64 se evita compilar cryptography desde el sdist."""
+    assert _run_uvx_wrapper(tmp_path, "Darwin", "x86_64") == [
+        "--with", "cryptography==48.0.0", "paquete==1.0"]
+
+
+@pytest.mark.parametrize("system,machine", [
+    ("Darwin", "arm64"),
+    ("Linux", "x86_64"),
+])
+def test_uvx_mcp_wrapper_keeps_default_on_wheeled_platforms(
+        tmp_path, system, machine):
+    """Fuera de Intel macOS hay wheels y no se fuerza una versión antigua."""
+    assert _run_uvx_wrapper(tmp_path, system, machine) == ["paquete==1.0"]
 
 
 @pytest.mark.asyncio

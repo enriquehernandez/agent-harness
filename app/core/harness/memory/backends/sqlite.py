@@ -1,3 +1,4 @@
+import re
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -34,10 +35,22 @@ class SQLiteStore(MemoryStore):
         self.conn.commit()
 
     async def recall(self, query: str, limit: int = 5) -> list[MemoryEntry]:
-        safe_query = query.replace('"', '""')
+        """Busca entradas que contengan todas las palabras de la consulta.
+
+        Cada token se cita por separado y se unen con AND implícito: FTS5 no
+        interpreta operadores como `OR` o `-` y el orden de las palabras deja
+        de importar. Una consulta sin tokens devuelve una lista vacía.
+        """
+        if limit <= 0:
+            return []
+        tokens = re.findall(r"[^\W_]+", query, re.UNICODE)
+        if not tokens:
+            return []
+        match_expr = " ".join(
+            '"' + token.replace('"', '""') + '"' for token in tokens)
         cursor = self.conn.execute(
             'SELECT key, value, kind, timestamp FROM memories WHERE memories MATCH ? LIMIT ?',
-            (f'"{safe_query}"', limit),
+            (match_expr, limit),
         )
         return [
             MemoryEntry(

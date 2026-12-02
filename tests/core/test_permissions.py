@@ -182,6 +182,10 @@ def test_permission_gate_load_error(tmp_path):
 def test_permission_gate_save_error(tmp_path):
     gate = PermissionGate(persist_file=tmp_path / "subdir" / "file.json")
     gate._save_persisted_permissions()
+    assert gate.persist_file.exists()
+    assert json.loads(gate.persist_file.read_text(encoding="utf-8")) == {
+        "session_allowed": []
+    }
 
 
 def test_permission_gate_signature():

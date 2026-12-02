@@ -100,6 +100,8 @@ class AgentHarnessApp(App):
         self.pending_question = None
         self.session_manager = SessionManager()
         self.total_cost = 0.0
+        self.last_cost_breakdown = {}
+        self.last_call_usage = {}
 
     def compose(self) -> ComposeResult:
         with Center(id="header-container"):
@@ -607,7 +609,6 @@ class AgentHarnessApp(App):
             stream_gen = self.agent_loop.stream(
                 user_input,
                 context=self.ctx,
-                verbose=getattr(self, 'verbose_mode', False),
                 timeout_seconds=settings.LLM_STREAM_TIMEOUT
             )
             await self.stream_to_chat(stream_gen)
@@ -680,6 +681,10 @@ class AgentHarnessApp(App):
                     self.total_cost += cost
                     self.last_cost = cost
                     self.last_usage = final_result.get("usage_total", {})
+                    self.last_cost_breakdown = (
+                        final_result.get("cost_breakdown") or {})
+                    self.last_call_usage = (
+                        final_result.get("last_call_usage") or {})
 
                     if self.agent_loop and self.agent_loop.llm:
                         self.last_model = getattr(
@@ -758,8 +763,9 @@ class AgentHarnessApp(App):
             self.attached_images = []
             self.update_attachments_bar()
             try:
-                stream_gen = self.agent_loop.stream("", context=self.ctx, verbose=getattr(
-                    self, 'verbose_mode', False), timeout_seconds=settings.LLM_STREAM_TIMEOUT)
+                stream_gen = self.agent_loop.stream(
+                    "", context=self.ctx,
+                    timeout_seconds=settings.LLM_STREAM_TIMEOUT)
                 await self.stream_to_chat(stream_gen)
                 self.update_dashboard("Listo")
             except Exception as e:

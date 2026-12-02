@@ -1,8 +1,6 @@
 # Tarea Actual
 
-No hay tarea activa. La última tarea cerrada está en `tasks/completadas.md`.
-
-El inventario priorizado está en `tasks/pendientes.md` y las tareas cerradas, en `tasks/completadas.md`.
+Sin tareas activas. La última tarea cerrada (P2.1) está registrada en `tasks/completadas.md` y el inventario pendiente, en `tasks/pendientes.md`.
 
 ## Plantilla para una tarea en curso
 

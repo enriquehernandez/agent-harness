@@ -44,6 +44,32 @@ async def test_sqlite_store(tmp_path):
     assert len(await store.recall("Hello")) == 0
 
 
+@pytest.mark.asyncio
+async def test_sqlite_recall_matches_all_terms_in_any_order(tmp_path):
+    """La búsqueda exige todas las palabras, sin orden ni frase exacta."""
+    store = SQLiteStore(db_path=str(tmp_path / "tokens.db"))
+    await store.save(MemoryEntry(
+        key="lenguaje", value="Hello world de Python",
+        timestamp=datetime.now()))
+
+    assert [e.key for e in await store.recall("Python Hello")] == ["lenguaje"]
+    assert [e.key for e in await store.recall("world Python")] == ["lenguaje"]
+    assert await store.recall("Python inexistente") == []
+
+
+@pytest.mark.asyncio
+async def test_sqlite_recall_neutralizes_fts5_syntax(tmp_path):
+    """Comillas y operadores FTS5 no lanzan ni alteran la búsqueda."""
+    store = SQLiteStore(db_path=str(tmp_path / "syntax.db"))
+    await store.save(MemoryEntry(
+        key="k", value="Hello world", timestamp=datetime.now()))
+
+    assert await store.recall('Hello" OR inexistente') == []
+    assert await store.recall('"') == []
+    assert await store.recall("   ") == []
+    assert await store.recall("Hello", limit=0) == []
+
+
 def test_sqlite_store_creates_missing_parent_directory(tmp_path):
     """El backend crea su directorio, igual que VectorStore."""
     db_path = tmp_path / "nuevo" / "anidado" / "memory.db"
@@ -119,6 +145,41 @@ async def test_in_memory_store():
 
     await store.clear()
     assert len(await store.get_all()) == 0
+
+
+@pytest.mark.asyncio
+async def test_in_memory_recall_limit_zero_returns_empty():
+    """`limit=0` no devuelve todo: el contrato es un máximo de resultados."""
+    store = InMemoryRingStore()
+    for i in range(3):
+        await store.save(MemoryEntry(
+            key=f"k{i}", value=f"Value {i}", timestamp=datetime.now()))
+
+    assert await store.recall("Value", limit=0) == []
+    assert await store.recall("Value", limit=-1) == []
+    assert [e.key for e in await store.recall("Value", limit=1)] == ["k2"]
+
+
+def test_in_memory_preamble_limit_zero_returns_empty():
+    """El preámbulo tampoco ignora un límite no positivo."""
+    store = InMemoryRingStore()
+    for i in range(3):
+        store.entries.append(MemoryEntry(
+            key=f"k{i}", value=f"Value {i}", timestamp=datetime.now()))
+
+    assert store.preamble(limit=0) == ""
+    assert "k2" in store.preamble(limit=1)
+
+
+@pytest.mark.asyncio
+async def test_session_files_recall_limit_zero_returns_empty(tmp_path):
+    """Los backends de memoria comparten la semántica de `limit`."""
+    store = SessionFilesStore(base_dir=tmp_path)
+    await store.save(MemoryEntry(
+        key="k", value="Value", timestamp=datetime.now()))
+
+    assert await store.recall("Value", limit=0) == []
+    assert await store.recall("Value", limit=-1) == []
 
 
 # ==========================================
@@ -542,3 +603,62 @@ async def test_session_files_skips_unreadable_entries(tmp_path):
 
     assert [entry.key for entry in await store.recall("buscado")] == ["bueno"]
     assert [entry.key for entry in await store.get_all()] == ["bueno"]
+
+
+def _vector_with_axis(axis: int) -> list[float]:
+    vector = [0.0] * 384
+    vector[axis] = 1.0
+    return vector
+
+
+@pytest.mark.asyncio
+async def test_vector_recall_filters_by_distance_threshold(
+        tmp_path, mock_vector_model, monkeypatch):
+    """Solo se devuelven los recuerdos dentro del umbral de distancia."""
+    from app.core.harness.memory.backends.vector import VectorStore
+
+    store = VectorStore(db_path=tmp_path / "vec_threshold.db")
+    monkeypatch.setattr(
+        store, "_embed",
+        lambda text: _vector_with_axis(0) if (
+            "cerca" in text or "consulta" in text) else _vector_with_axis(1),
+    )
+    await store.save(MemoryEntry(
+        key="cerca", value="dato cerca", timestamp=datetime.now()))
+    await store.save(MemoryEntry(
+        key="lejos", value="dato lejos", timestamp=datetime.now()))
+
+    results = await store.recall("consulta")
+
+    assert [entry.key for entry in results] == ["cerca"]
+
+
+@pytest.mark.asyncio
+async def test_vector_recall_unrelated_query_returns_empty(
+        tmp_path, mock_vector_model, monkeypatch):
+    """Una consulta sin ningún vecino cercano no rellena el cupo con ruido."""
+    from app.core.harness.memory.backends.vector import VectorStore
+
+    store = VectorStore(db_path=tmp_path / "vec_unrelated.db")
+    await store.save(MemoryEntry(
+        key="uno", value="dato uno", timestamp=datetime.now()))
+
+    monkeypatch.setattr(store, "_embed", lambda text: _vector_with_axis(1))
+
+    assert await store.recall("consulta ajena") == []
+
+
+@pytest.mark.asyncio
+async def test_vector_recall_blank_or_zero_limit_returns_empty(
+        tmp_path, mock_vector_model, monkeypatch):
+    """Consulta vacía y `limit<=0` no llegan a calcular embeddings."""
+    from app.core.harness.memory.backends.vector import VectorStore
+
+    store = VectorStore(db_path=tmp_path / "vec_blank.db")
+    embed = MagicMock(return_value=_vector_with_axis(0))
+    monkeypatch.setattr(store, "_embed", embed)
+
+    assert await store.recall("   ") == []
+    assert await store.recall("consulta", limit=0) == []
+    assert await store.recall("consulta", limit=-1) == []
+    embed.assert_not_called()

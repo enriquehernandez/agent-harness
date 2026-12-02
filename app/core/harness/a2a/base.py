@@ -1,8 +1,6 @@
-import json
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Iterable
-from app.core.config import settings
 from app.core.harness.context import ContextManager
 from app.core.harness.permissions import PermissionGate
 from app.core.harness.tool import ToolRegistry, ToolResult
@@ -28,17 +26,6 @@ class A2AStrategy(ABC):
         self.llm = llm
         self.agents = registry
         self.permissions = permissions
-
-    def _load_persisted_permissions(self) -> set[str]:
-        """Lee los patrones aprobados de `.harness/permissions.json`."""
-        perm_file = settings.permissions_file
-        if not perm_file.exists():
-            return set()
-        try:
-            data = json.loads(perm_file.read_text())
-            return set(data.get("session_allowed", []))
-        except Exception:
-            return set()
 
     def _fork_context(
         self, agent: AgentCard, context: ContextManager | None
@@ -72,15 +59,13 @@ class A2AStrategy(ABC):
 
         Cada agente lleva su propio `session_id`: así `reject` cierra solo las
         peticiones de ese subagente, aunque todos compartan el broker del padre.
-        Las aprobaciones persistidas se cargan también aquí para que cualquier
-        estrategia (incluida `parallel`) las respete al ejecutarse.
+        Las aprobaciones persistidas las carga `PermissionGate.__post_init__`
+        (también en `child()`), así que el subagente las respeta sin releer el
+        archivo por su cuenta.
         """
-        gate = (self.permissions.child(allow=allow, session_id=session_id)
+        return (self.permissions.child(allow=allow, session_id=session_id)
                 if self.permissions
                 else PermissionGate(session_id=session_id or "a2a"))
-        for pattern in self._load_persisted_permissions():
-            gate.session_allowed.add(pattern)
-        return gate
 
     async def _close_agent_llm(self, agent_llm, *, owned: bool) -> None:
         """Cierra el LLM creado para el agente; nunca cierra el del padre."""

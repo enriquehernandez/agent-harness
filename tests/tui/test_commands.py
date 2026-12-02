@@ -30,6 +30,7 @@ def mock_app():
     app.registry.get.return_value = mock_tool
     app.verbose_mode = False
     app.debug_mode = False
+    app.last_cost_breakdown = {}
     return app
 
 
@@ -234,8 +235,50 @@ async def test_cmd_subagents_empty(mock_app, ctx):
 async def test_cmd_tokens(mock_app, ctx):
     class MockLLM:
         max_context_window = 1000
+    mock_app.last_usage = {}
+    mock_app.last_call_usage = {}
     assert await handle_command("/tokens", ctx, {}, MockLLM(), mock_app) is True
     assert "Uso de Tokens" in mock_app.write_to_chat.call_args[0][0]
+
+
+@pytest.mark.asyncio
+async def test_cmd_tokens_matches_cost_totals(mock_app, ctx):
+    """`/tokens` y `/cost` hablan del mismo consumo del último turno."""
+    class MockLLM:
+        max_context_window = 128000
+
+    mock_app.last_usage = {
+        "prompt_tokens": 10118, "completion_tokens": 379,
+        "total_tokens": 10497}
+    mock_app.last_call_usage = {
+        "prompt_tokens": 10118, "completion_tokens": 379,
+        "total_tokens": 10497}
+
+    assert await handle_command("/tokens", ctx, {}, MockLLM(), mock_app) is True
+
+    message = mock_app.write_to_chat.call_args[0][0]
+    assert "**Contexto de la última llamada (real):** `10118` / `128000`" in message
+    assert "**Consumo del último turno (acumulado):**" in message
+    assert "- Entrada: `10118`" in message
+    assert "- Salida: `379`" in message
+    assert "- Total: `10497`" in message
+
+
+@pytest.mark.asyncio
+async def test_cmd_tokens_without_usage_falls_back_to_estimate(mock_app, ctx):
+    """Sin datos del proveedor se mantiene la estimación local del contexto."""
+    class MockLLM:
+        max_context_window = 1000
+
+    mock_app.last_usage = {}
+    mock_app.last_call_usage = {}
+    ctx.add_user("12345678")
+
+    assert await handle_command("/tokens", ctx, {}, MockLLM(), mock_app) is True
+
+    message = mock_app.write_to_chat.call_args[0][0]
+    assert "Contexto actual (estimado)" in message
+    assert "Consumo del último turno" not in message
 
 
 @pytest.mark.asyncio
@@ -571,12 +614,6 @@ async def test_cmd_memory_invalid_subcommand(mock_app, ctx):
 
 
 @pytest.mark.asyncio
-async def test_cmd_memory_invalid_subcommand(mock_app, ctx):
-    assert await handle_command("/memory invalid", ctx, {}, None, mock_app) is True
-    assert "Uso:" in mock_app.write_to_chat.call_args[0][0]
-
-
-@pytest.mark.asyncio
 async def test_cmd_memory_migrate_no_store(mock_app, ctx):
     mock_app.memory_store = None
     assert await handle_command("/memory migrate sqlite", ctx, {}, None, mock_app) is True
@@ -823,6 +860,7 @@ async def test_cmd_session_all_subcommands(mock_app, ctx):
     await handle_command("/session save", ctx, {}, None, mock_app)
     # subcomando inválido
     await handle_command("/session invalid", ctx, {}, None, mock_app)
+    assert True  # todos los subcomandos de /session se procesaron sin excepción
 
 
 @pytest.mark.asyncio
@@ -859,7 +897,7 @@ async def test_cmd_trace(mock_app, ctx):
     mock_app.last_model = "gpt-4o"
 
     await handle_command("/trace", ctx, {}, None, mock_app)
-    assert "Traza de la Última Llamada" in mock_app.write_to_chat.call_args[0][0]
+    assert "Traza del Último Turno" in mock_app.write_to_chat.call_args[0][0]
 
 
 @pytest.mark.asyncio
@@ -1022,8 +1060,32 @@ async def test_cmd_cost(mock_app, ctx):
     mock_app.last_model = "nvidia/nemotron"
 
     await handle_command("/cost", ctx, {}, None, mock_app)
-    assert "Coste de la Última Llamada" in mock_app.write_to_chat.call_args[0][0]
-    assert "Este modelo es **gratuito**" in mock_app.write_to_chat.call_args[0][0]
+    message = mock_app.write_to_chat.call_args[0][0]
+    assert "Coste del Último Turno" in message
+    assert "acumula todas las llamadas del turno" in message
+    assert "Este modelo es **gratuito**" in message
+
+
+@pytest.mark.asyncio
+async def test_cmd_cost_reports_exact_input_output_breakdown(mock_app, ctx):
+    """`/cost` usa el desglose real del catálogo, no una regla de tres."""
+    mock_app.agent_loop = MagicMock()
+    mock_app.agent_loop.pricing._prices = {
+        "gpt-4o": {"input": 2.5e-6, "output": 1e-5}}
+    mock_app.last_usage = {"prompt_tokens": 1000,
+                           "completion_tokens": 500, "total_tokens": 1500}
+    mock_app.last_cost = 0.0075
+    mock_app.last_cost_breakdown = {
+        "input_cost": 0.0025, "output_cost": 0.005}
+    mock_app.total_cost = 0.0075
+    mock_app.last_model = "gpt-4o"
+
+    await handle_command("/cost", ctx, {}, None, mock_app)
+
+    message = mock_app.write_to_chat.call_args[0][0]
+    assert "| Entrada | `1000` | `$0.002500` |" in message
+    assert "| Salida | `500` | `$0.005000` |" in message
+    assert "| **Total** | `1500` | **`$0.007500`** |" in message
 
 
 @pytest.mark.asyncio

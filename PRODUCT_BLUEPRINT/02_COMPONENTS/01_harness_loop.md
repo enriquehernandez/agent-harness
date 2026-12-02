@@ -47,14 +47,18 @@ run(user_input, context=None) -> LoopResult:
           ctx.add_user("[SISTEMA - FEEDBACK DEL CRÍTICO]: ...")
           continuar                              # máx. 2 reintentos
       ctx.add_assistant(final)
+      breakdown = await _calculate_cost(usage_total)
       return LoopResult(final, step, tools_used, usage_total,
-                        cost_usd=await _calculate_total_cost(usage_total))
+                        cost_usd=breakdown["input_cost"] + breakdown["output_cost"],
+                        cost_breakdown=breakdown, last_call_usage=response.usage)
     ctx.add_assistant(response.content, response.tool_calls)
     para tc en response.tool_calls:
       await _execute_tool(tc, ctx)               # permisos + ejecución + inyección
       tools_used.append(tc["name"])
+  breakdown = await _calculate_cost(usage_total)
   return LoopResult("[Max iterations reached without final answer]", ...,
-                    cost_usd=await _calculate_total_cost(usage_total))
+                    cost_usd=breakdown["input_cost"] + breakdown["output_cost"],
+                    cost_breakdown=breakdown)
 
 stream(user_input, context=None, timeout_seconds=None) -> AsyncIterator[AgentEvent]:
   mismo bucle con llm.stream_chat() dentro de asyncio.timeout(timeout):
@@ -63,7 +67,9 @@ stream(user_input, context=None, timeout_seconds=None) -> AsyncIterator[AgentEve
     {"type": "usage"}     -> step_usage; _accumulate_usage(usage_total, ...)
   sin tool_calls: crítico (solo APPROVED exacto aprueba; error o veredicto
                  ambiguo -> REJECTED, fail-closed; máx. 2; al límite avisa) ->
-                  yield AgentEvent("result", {... "cost_usd": ...})
+                  yield AgentEvent("result", {... "cost_usd": ...,
+                                              "cost_breakdown": {...},
+                                              "last_call_usage": {...}})
   con tool_calls:
     success, result = await _execute_tool(tc, ctx)
     yield AgentEvent("tool_end", {"tool": tc["name"],
@@ -79,4 +85,4 @@ _execute_tool(tc, ctx):
          a partir de 3 -> "Detente y pide ayuda al usuario."
 ```
 
-El coste se calcula al cerrar el bucle con `_calculate_total_cost()` (tanto en la respuesta final como al agotar `max_iterations`); `_calculate_cost()` existe pero el loop no lo invoca. Al agotar el límite, `run()` devuelve `[Max iterations reached without final answer]` y `stream()` emite `[Max iterations (N) reached without final answer]`.
+El coste se calcula al cerrar el bucle con `_calculate_cost()`, que devuelve el desglose real de entrada/salida; `_calculate_total_cost()` suma ese desglose y `run()`/`stream()` publican ambos en `LoopResult`/evento `result` (ver `06_pricing.md`). `run()` y `stream()` no aceptan `verbose`: solo hay streaming. Al agotar el límite, `run()` devuelve `[Max iterations reached without final answer]` y `stream()` emite `[Max iterations (N) reached without final answer]`.

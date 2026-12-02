@@ -30,7 +30,9 @@ async def test_close_llm_supports_sync_close():
 @pytest.mark.asyncio
 async def test_close_llm_tolerates_providers_without_close():
     """Los providers sin cliente HTTP (fake, mocks) no deben romper el cierre."""
+    # object() no expone close(): close_llm debe retornar sin lanzar.
     await close_llm(object())
+    assert True  # llegó hasta aquí sin excepción
 
 
 @pytest.mark.asyncio

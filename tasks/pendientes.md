@@ -11,21 +11,34 @@ Sin tareas pendientes.
 
 ## P1 — Funcionales y estabilidad
 
-Sin tareas pendientes.
+### P1.1 `uv.lock` ignorado en `.gitignore` pero requerido para reproducibilidad
+- **Objetivo:** resolver la contradicción en `.gitignore`: la línea 20 ignora `uv.lock`, pero las líneas 45-46 indican que debe subirse para asegurar versiones idénticas de dependencias en todos los entornos.
+- **Criterio de aceptación:** `uv.lock` trackeado por git y `.gitignore` actualizado para no ignorarlo.
+- **Prueba en TUI prevista:** `N/A` (cambio de configuración de repo, sin superficie TUI).
+- **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.
 
 ## P2 — Calidad, tests y tooling
 
-### P2.1 Sanear la suite de tests
-- 15 definiciones duplicadas (solo se ejecuta la última), tests sin `assert` y tests que comprueban números de línea concretos. Ver `tests/tui/test_app.py`, `tests/core/test_a2a.py` y `tests/core/test_context_compaction.py`.
+### P2.1 `observations.json` con nombres de tools obsoletos
+- **Objetivo:** que `observations.json` use los nombres de tools reales del registry (`read_file`, `bash`, `edit_file`, etc.) en lugar de nombres MCP desfasados (`read_text_file`, `list_directory`, `read_text_file`).
+- **Criterio de aceptación:** `export_observations`, `/tools` y `/skills` muestran nombres consistentes con el `ToolRegistry`.
+- **Prueba en TUI prevista:** `N/A` (archivo de datos, sin superficie TUI directa).
+- **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.
 
-### P2.2 Integración en CI
-- `addopts` ignora `tests/integration` y CI usa keys falsas: la suite es verde pero ciega. Ejecutar integración en un job separado con mocks/servidores locales (`server/test_hook_types.py`, `scripts/local_mcp_server.py`).
+### P2.2 Versiones de futuro en `mcp_config.json`
+- **Objetivo:** revisar que las versiones fijadas de servidores MCP (`mcp-server-git==2026.11.27`, `mcp-server-fetch==2026.11.27`) existan y sean correctas, para no romper el arranque con `uvx`.
+- **Criterio de aceptación:** `uv run tom dev` arranca y registra las 35 tools MCP sin errores de versión no encontrada.
+- **Prueba en TUI prevista:** `N/A` (cambio de configuración MCP, sin interacción TUI directa más allá del arranque).
+- **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.
 
-### P2.3 Arreglar Docker y Compose
-- `Dockerfile` usa `curl | bash` sin pin y un PATH de `uv` incorrecto, corre como root; `.dockerignore` excluye `mcp_config.json`; `docker-compose.yml` monta el repo sin usuario no-root.
+### P2.3 Atributos no inicializados en `AgentHarnessApp.__init__`
+- **Objetivo:** inicializar `self.last_cost`, `self.last_usage` y `self.last_model` en `__init__` de `app/tui/app.py` para evitar `AttributeError` si se accede sin pasar antes por `stream_to_chat()`.
+- **Criterio de aceptación:** los comandos `/cost` y `/trace` funcionan desde el arranque sin depender de un turno previo.
+- **Prueba en TUI prevista:** arrancar TUI con `uv run python -m app.main`, ejecutar `/cost` y `/trace` sin enviar ningún mensaje previo → no lanza `AttributeError`.
+- **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.
 
-### P2.4 Logs y observabilidad seguros
-- `app/core/logger.py` y `app/core/harness/hooks.py` guardan payloads completos sin redactar claves; el collector no usa lock; el flujo A2A no llega al fichero. Redactar, sincronizar y limitar el tamaño de logs.
-
-### P2.5 Deuda técnica diversa
-- Código muerto y duplicado (`app/core/llm/providers/openai_provider.py`, `app/core/logger.py`, `app/core/harness/context.py`, `app/core/harness/a2a/base.py`); coste repartido 50/50 (`app/core/harness/loop.py`); búsqueda FTS5 como frase exacta (`app/core/harness/memory/backends/sqlite.py`); backend vectorial sin umbral de distancia (`app/core/harness/memory/backends/vector.py`); `InMemoryRingStore` con `limit=0` devuelve todo; matchers de hooks con `*` tratados como regex (`app/core/harness/hooks.py`).
+### P2.4 `prueba_textual.py` en la raíz del repositorio
+- **Objetivo:** eliminar `prueba_textual.py` (archivo de prueba temporal de Textual en la raíz) que no forma parte del producto.
+- **Criterio de aceptación:** `prueba_textual.py` eliminado del sistema de archivos y de git.
+- **Prueba en TUI prevista:** `N/A` (limpieza de archivo suelto, sin superficie TUI).
+- **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.

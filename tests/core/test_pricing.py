@@ -119,6 +119,18 @@ class TestPricingProvider:
         assert cost == (1000 * 2.5e-6) + (500 * 1e-5)
 
     @pytest.mark.asyncio
+    async def test_get_cost_matches_cost_breakdown(self):
+        class MockSource(PricingSource):
+            async def get_prices(self):
+                return {"model1": {"input": 2.5e-6, "output": 1e-5}}
+
+        provider = PricingProvider(MockSource())
+        total = await provider.get_cost("model1", 1000, 500)
+        breakdown = await provider.get_cost_pricing("model1", 1000, 500)
+
+        assert total == sum(breakdown.values())
+
+    @pytest.mark.asyncio
     async def test_get_cost_unknown_model(self):
         class MockSource(PricingSource):
             async def get_prices(self):

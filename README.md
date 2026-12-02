@@ -33,7 +33,7 @@ Diseñado para ser **100% agnóstico al proveedor de IA**, altamente extensible 
 - **📄 Lectura de Documentos:** `read_document` extrae texto de `.pdf`, `.docx`, `.xlsx` y `.pptx`, y también de los formatos antiguos `.doc`, `.xls` y `.ppt` (estos últimos con `olefile`/`xlrd`, de forma best-effort), con un límite de `MAX_DOCUMENT_CHARS=15000`.
 - **🪞 Auto-Reflexión con Crítico:** La tool `critic_review` revisa la respuesta propuesta contra las reglas del proyecto y puede forzar hasta 2 reintentos, inyectando el feedback del crítico en el contexto. Usa `A2A_REVIEWER_MODEL` como modelo del crítico si está configurado.
 - **🔬 Observabilidad con Langfuse:** Si hay `LANGFUSE_PUBLIC_KEY` y `LANGFUSE_SECRET_KEY`, cada stream se registra como una generación con su entrada, uso de tokens y coste.
-- **📂 Rutas Centralizadas:** `DATA_DIR` (por defecto `.harness`) es la raíz de `memory.db`, `vector.db`, `permissions.json`, `logs/` (con el log diario `yyyy_MM_dd_harness.log`), `sessions/` y `pricing_cache.json`.
+- **📂 Rutas Centralizadas:** `DATA_DIR` (por defecto `.harness`) es la raíz de `memory.db`, `vector.db`, `permissions.json`, `logs/` (con el log diario `yyyy_MM_dd_harness.log`, rotado por tamaño con `LOG_MAX_BYTES`/`LOG_BACKUP_COUNT` y con secretos redactados), `sessions/` y `pricing_cache.json`.
 - **💡 Skill `token-budget-guard`:** Primera skill vendible del proyecto: analiza el consumo de tokens y costes por sesión/modelo, avisa al superar presupuestos y sugiere modelos más baratos o prompt caching.
 
 
@@ -56,8 +56,8 @@ arquitectura, generar reportes HTML, etc.).
 
 El agente recuerda hechos importantes entre sesiones. Backends soportados:
 
-- **`sqlite`** (por defecto): FTS5 en `DATA_DIR/memory.db` (`.harness/memory.db` con el `DATA_DIR` por defecto). El backend crea `DATA_DIR` si no existe, así que el primer arranque funciona también en un directorio nuevo.
-- **`vector`**: Búsqueda semántica usando `sqlite-vec` + `fastembed`. Guarda en `DATA_DIR/vector.db` (`.harness/vector.db`).
+- **`sqlite`** (por defecto): FTS5 en `DATA_DIR/memory.db` (`.harness/memory.db` con el `DATA_DIR` por defecto). La consulta se tokeniza y exige todas las palabras en cualquier orden («Python Hello» encuentra «Hello world de Python»); comillas y operadores FTS5 se neutralizan. El backend crea `DATA_DIR` si no existe, así que el primer arranque funciona también en un directorio nuevo.
+- **`vector`**: Búsqueda semántica usando `sqlite-vec` + `fastembed`. Guarda en `DATA_DIR/vector.db` (`.harness/vector.db`). Solo devuelve recuerdos dentro del umbral de distancia (`VectorStore.MAX_DISTANCE = 0.85`), así que una consulta sin relación no rellena el cupo con ruido.
 - **`files`**: Archivos Markdown legibles por humanos en `DATA_DIR/memory/`; mantiene un `summary.md` agregado.
 - **`memory`**: RAM (se pierde al reiniciar).
 - **`fanout`**: Escribe en archivos y SQLite a la vez; también genera `summary.md` en la parte de archivos.
@@ -74,7 +74,8 @@ Comandos: `/session list`, `/session load <id>` (sustituye el historial visible)
 
 El coste se calcula por llamada y se acumula en la sesión. Comandos:
 
-- `/cost`: Muestra el coste de la última llamada y el total acumulado.
+- `/cost`: Muestra el coste real de entrada y salida del último turno (desglose del catálogo, no una regla de tres) y el total acumulado. El consumo suma todas las llamadas del turno, porque cada paso con tools reenvía el contexto.
+- `/tokens`: Separa el contexto real enviado en la última llamada (incluye tools y system prompt) del consumo acumulado del turno; si aún no hay datos del proveedor, usa la estimación local.
 - `pricing_config.json`: Define qué fuente usa cada proveedor (API para OpenRouter, JSON para OpenAI/Groq).
 - `pricing.json`: Precios manuales para proveedores sin API pública.
 - `PRICING_CACHE_TTL_DAYS`: Días que dura la caché de precios (por defecto 1).
@@ -165,9 +166,16 @@ uv run python -m app.main
 Si prefieres no instalar dependencias locales, puedes usar Docker:
 
 ```bash
+mkdir -p .harness
 docker compose build
 docker compose run --rm agent-harness
 ```
+
+La imagen corre como usuario sin privilegios (`appuser`, UID 1000) e incluye
+uv y Node.js 20 con versiones fijadas. Compose solo monta `mcp_config.json`
+(lectura) y `.harness/` (datos); **no** monta el repositorio completo para no
+pisar el `.venv` de la imagen. Necesitas un `.env` local y, si usas tools MCP,
+un `mcp_config.json`.
 
 ## 💻 Uso de la TUI
 
@@ -186,8 +194,8 @@ Comandos disponibles:
   /tools                 Lista las herramientas disponibles en el Registry
   /subagents             Lista los subagentes registrados
   /skills                Lista tools, subagentes y skills instaladas
-  /tokens                Muestra el uso estimado de tokens
-  /cost                  Muestra el coste real (USD) de la última llamada
+  /tokens                Muestra el contexto real y el consumo del último turno
+  /cost                  Muestra el coste real (USD) del último turno
   /compact [estrategia]  Fuerza la compactación (sliding/summarize/none)
   /verbose [on/off]      Muestra/oculta los detalles de la compactación
   /clear                 Limpia el historial de conversación
@@ -198,7 +206,7 @@ Comandos disponibles:
   /memory [clear/migrate [backend]]      Gestiona la memoria persistente
   /session [list/load/delete/save/new]   Gestiona las sesiones guardadas
   /doctor                🩺 Diagnóstico del estado del sistema
-  /trace                 📊 Muestra el uso real de tokens de la última llamada
+  /trace                 📊 Muestra el uso real de tokens del último turno
   /quit                  Sale del programa (alias: /exit)
 
   Códigos de respuesta (solo la pregunta siguiente):
@@ -242,7 +250,7 @@ Puedes ejecutar tus propios comandos cuando ocurre un evento (envío de un promp
 }
 ```
 
-Los hooks `command` reciben el evento como JSON por stdin con timeout de `TOOL_TIMEOUT`; también hay hooks `http`, `prompt` y `agent`. Los comandos no admiten operadores de shell (ni encadenamiento, expansión ni sustitución) y las URLs `http` solo pueden apuntar a loopback, sin credenciales incrustadas; los handlers rechazados se descartan y `/hooks` explica el motivo. `matcher` acepta nombres, alternativas y regex, y `if` filtra por firma `herramienta:detalle`. `/hooks` lista la configuración activa y sus errores; `/hooks reload` la recarga (también se recarga sola si cambia el archivo). Los hooks incluidos hacen dos cosas: `audit.py` centraliza el registro en `.harness/hooks/audit.log` (ediciones y bloqueos), y `no_delete.py` importa su función `log_event()` para dejar constancia del borrado intentado antes de devolver el `deny`. Cuando un hook devuelve `deny` (JSON con `hookSpecificOutput.permissionDecision`, o código 2 con el motivo en stderr), la herramienta **no se ejecuta** y el chat muestra `🚫 Bloqueado por un hook` con el motivo, aunque los permisos la hubieran permitido. Si el hook falla o devuelve una salida no válida, el agente sigue (fail-open). `decision: block` en `Stop` o `PostToolUse` añade un mensaje de feedback al contexto y, en `Stop`, hace que el agente siga iterando en lugar de cerrar el turno. Los hooks de `UserPromptSubmit` corren en paralelo después de mostrar tu mensaje, para que un hook lento no retrase la respuesta visual; si uno devuelve `deny`, el prompt no se envía al modelo y el chat muestra el motivo. Con F1 (panel de debug) puedes ver el ciclo de vida de cada hook: evento, tipo, matcher, entrada, salida, estado y duración; al pulsar una entrada se abre el detalle JSON. `additionalContext` se concatena entre hooks en `UserPromptSubmit`/`PreToolUse`/`PostToolUse`, se muestra al modelo como un mensaje temporal antes de cada llamada al LLM y se retira al terminar el turno (nunca se guarda en la sesión). `disableAllHooks: true` los apaga todos. Ver `PRODUCT_BLUEPRINT/02_COMPONENTS/11_hooks.md`.
+Los hooks `command` reciben el evento como JSON por stdin con timeout de `TOOL_TIMEOUT`; también hay hooks `http`, `prompt` y `agent`. Los comandos no admiten operadores de shell (ni encadenamiento, expansión ni sustitución) y las URLs `http` solo pueden apuntar a loopback, sin credenciales incrustadas; los handlers rechazados se descartan y `/hooks` explica el motivo. `matcher` acepta nombres, alternativas `|`, glob (`bash*`, `mcp__*`) y regex (`mcp__.*`), y `if` filtra por firma `herramienta:detalle`. `/hooks` lista la configuración activa y sus errores; `/hooks reload` la recarga (también se recarga sola si cambia el archivo). Los hooks incluidos hacen dos cosas: `audit.py` centraliza el registro en `.harness/hooks/audit.log` (ediciones y bloqueos), y `no_delete.py` importa su función `log_event()` para dejar constancia del borrado intentado antes de devolver el `deny`. Cuando un hook devuelve `deny` (JSON con `hookSpecificOutput.permissionDecision`, o código 2 con el motivo en stderr), la herramienta **no se ejecuta** y el chat muestra `🚫 Bloqueado por un hook` con el motivo, aunque los permisos la hubieran permitido. Si el hook falla o devuelve una salida no válida, el agente sigue (fail-open). `decision: block` en `Stop` o `PostToolUse` añade un mensaje de feedback al contexto y, en `Stop`, hace que el agente siga iterando en lugar de cerrar el turno. Los hooks de `UserPromptSubmit` corren en paralelo después de mostrar tu mensaje, para que un hook lento no retrase la respuesta visual; si uno devuelve `deny`, el prompt no se envía al modelo y el chat muestra el motivo. Con F1 (panel de debug) puedes ver el ciclo de vida de cada hook: evento, tipo, matcher, entrada, salida, estado y duración; al pulsar una entrada se abre el detalle JSON. `additionalContext` se concatena entre hooks en `UserPromptSubmit`/`PreToolUse`/`PostToolUse`, se muestra al modelo como un mensaje temporal antes de cada llamada al LLM y se retira al terminar el turno (nunca se guarda en la sesión). `disableAllHooks: true` los apaga todos. Ver `PRODUCT_BLUEPRINT/02_COMPONENTS/11_hooks.md`.
 
 ## 🛡️ El Guardián de Seguridad (Permission Gate)
 
@@ -277,6 +285,8 @@ El Harness puede conectarse a cualquier servidor MCP. El archivo `mcp_config.jso
 ```
 
 Al arrancar la TUI, el agente descubrirá e integrará automáticamente las herramientas expuestas por el servidor, con nombres `mcp_<servidor>_<tool>`. Cada llamada remota usa `TOOL_TIMEOUT` (30 s por defecto) y, si el servidor cae, se reconecta con backoff exponencial. Los servidores externos se fijan a una versión concreta y solo reciben un entorno mínimo de ejecución: las credenciales del Harness nunca se heredan. Si un servidor necesita una variable del proceso, declárala en `"allowed_env": ["NOMBRE"]` dentro de su configuración.
+
+Los servidores `uvx` se lanzan con `scripts/uvx_mcp_wrapper.sh`. En macOS Intel ese wrapper fija `cryptography==48.0.0`, la última versión con wheel `universal2`: desde la 49 solo hay wheels `arm64` y `uvx` compilaría la dependencia desde el sdist (~40 s), agotando el handshake y retrasando el arranque más de un minuto. `MCP_CONNECT_TIMEOUT` es de 30 s para absorber la primera instalación de un servidor.
 
 ## 🧪 Testing y Calidad
 

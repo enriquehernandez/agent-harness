@@ -1,6 +1,7 @@
 from langfuse import get_client
 import os
 import asyncio
+import time
 from dataclasses import dataclass, field
 from app.core.logger import logger
 from app.core.config import settings
@@ -39,6 +40,8 @@ class LoopResult:
     cost_usd: float = 0.0
     cost_breakdown: dict[str, float] = field(default_factory=dict)
     last_call_usage: dict[str, int] = field(default_factory=dict)
+    llm_latency_ms: float = 0.0
+    tool_latencies_ms: dict[str, float] = field(default_factory=dict)
 
 
 class AgentLoop:
@@ -65,6 +68,7 @@ class AgentLoop:
         self.agent_rules = agent_rules
         self.provider_name = provider_name
         self.last_hook_denial: str | None = None
+        self.tool_latencies_ms: dict[str, float] = {}
 
     @staticmethod
     def _apply_hook_feedback(
@@ -141,14 +145,18 @@ class AgentLoop:
         usage_total: dict[str, int] = {}
         last_call_usage: dict[str, int] = {}
         reflection_attempts = 0
+        llm_latency_total_ms = 0.0
+        self.tool_latencies_ms: dict[str, float] = {}
 
         for step in range(1, self.max_iterations + 1):
             await ctx.maybe_compact(self.llm)
             self._inject_hook_context(ctx)
+            llm_start = time.monotonic()
             response: LLMResponse = await self.llm.chat(
                 messages=ctx.get_messages(),
                 tools=self.tools.all_schemas() or None,
             )
+            llm_latency_total_ms += (time.monotonic() - llm_start) * 1000
             if response.usage:
                 last_call_usage = dict(response.usage)
             self._accumulate_usage(usage_total, response.usage)
@@ -185,6 +193,8 @@ class AgentLoop:
                     cost_usd=cost,
                     cost_breakdown=breakdown,
                     last_call_usage=last_call_usage,
+                    llm_latency_ms=llm_latency_total_ms,
+                    tool_latencies_ms=self.tool_latencies_ms.copy(),
                 )
 
             ctx.add_assistant(response.content, response.tool_calls)
@@ -205,6 +215,8 @@ class AgentLoop:
             cost_usd=cost,
             cost_breakdown=breakdown,
             last_call_usage=last_call_usage,
+            llm_latency_ms=llm_latency_total_ms,
+            tool_latencies_ms=self.tool_latencies_ms.copy(),
         )
 
     async def stream(
@@ -225,6 +237,8 @@ class AgentLoop:
         usage_total: dict[str, int] = {}
         last_call_usage: dict[str, int] = {}
         reflection_attempts = 0
+        llm_latency_total_ms = 0.0
+        self.tool_latencies_ms: dict[str, float] = {}
 
         generation_cm = None
         generation = None
@@ -247,6 +261,7 @@ class AgentLoop:
                 tool_calls = []
                 step_usage = {}
 
+                llm_start = time.monotonic()
                 async with asyncio.timeout(timeout):
                     async for chunk in self.llm.stream_chat(
                         messages=ctx.get_messages(),
@@ -261,6 +276,8 @@ class AgentLoop:
                                 yield AgentEvent(type="tool_start", data=chunk)
                             elif chunk.get("type") == "usage":
                                 step_usage.update(chunk["usage"])
+
+                llm_latency_total_ms += (time.monotonic() - llm_start) * 1000
 
                 if step_usage:
                     last_call_usage = dict(step_usage)
@@ -288,6 +305,8 @@ class AgentLoop:
                                 "cost_usd": cost,
                                 "cost_breakdown": breakdown,
                                 "last_call_usage": last_call_usage,
+                                "llm_latency_ms": llm_latency_total_ms,
+                                "tool_latencies_ms": self.tool_latencies_ms.copy(),
                             })
                             return
 
@@ -330,6 +349,8 @@ class AgentLoop:
                         "cost_usd": cost,
                         "cost_breakdown": breakdown,
                         "last_call_usage": last_call_usage,
+                        "llm_latency_ms": llm_latency_total_ms,
+                        "tool_latencies_ms": self.tool_latencies_ms.copy(),
                     })
                     return
 
@@ -367,6 +388,8 @@ class AgentLoop:
                 "cost_usd": cost,
                 "cost_breakdown": breakdown,
                 "last_call_usage": last_call_usage,
+                "llm_latency_ms": llm_latency_total_ms,
+                "tool_latencies_ms": self.tool_latencies_ms.copy(),
             })
 
         except (asyncio.TimeoutError, TimeoutError):
@@ -458,11 +481,16 @@ class AgentLoop:
             await self._emit_post_tool(ctx, tool_name, args, False)
             return False, None
 
+        tool_start = time.monotonic()
         try:
             result = await tool.run(**args)
         except Exception as e:
             result = ToolResult(success=False, content="",
                                 error=f"Error inesperado: {e}")
+        tool_latency_ms = (time.monotonic() - tool_start) * 1000
+        self.tool_latencies_ms[tool_name] = (
+            self.tool_latencies_ms.get(tool_name, 0.0) + tool_latency_ms
+        )
 
         if result.success:
             self.repair_counts.pop(tool_name, None)

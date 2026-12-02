@@ -285,7 +285,7 @@ class AgentHarnessApp(App):
 
         self.update_dashboard("Listo")
 
-    def update_dashboard(self, status: str, tokens: int = 0, last_tool: str = "Ninguna"):
+    def update_dashboard(self, status: str, tokens: int = 0, last_tool: str = "Ninguna", latency_ms: float | None = None):
         dash = self.query_one("#dashboard", Static)
         color = "green" if status == "Listo" else "yellow" if status == "Pensando..." else "red"
         model_name = "Desconocido"
@@ -293,11 +293,12 @@ class AgentHarnessApp(App):
             model_name = getattr(self.agent_loop.llm, 'model_name', getattr(
                 self.agent_loop.llm, 'model', 'Desconocido'))
         cost_display = f"${self.total_cost:.4f}" if self.total_cost > 0 else "$0.0000"
+        latency_part = f"  •  Lat: {latency_ms:.0f}ms" if latency_ms is not None else ""
         dash.update(
             f"⚡ [bold]{self.state['provider']}[/] ({model_name})  •  "
             f"Estado: [bold {color}]{status}[/]  •  "
             f"Tokens: {tokens}  •  "
-            f"Coste total: [bold]{cost_display}[/]"
+            f"Coste total: [bold]{cost_display}[/]{latency_part}"
         )
 
     async def write_to_chat(self, text: str, type: str = "agent"):
@@ -695,7 +696,8 @@ class AgentHarnessApp(App):
 
                     if tokens == 0:
                         tokens = len(full_text) // 4
-                    self.update_dashboard("Listo", tokens=tokens)
+                    latency_ms = final_result.get("llm_latency_ms")
+                    self.update_dashboard("Listo", tokens=tokens, latency_ms=latency_ms)
                     break
 
                 elif event.type == "hook_denied":

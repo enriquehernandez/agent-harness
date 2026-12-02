@@ -11,13 +11,6 @@ Sin tareas pendientes.
 
 ## P1 — Funcionales y estabilidad
 
-### P1.4 Métricas de latencia en el dashboard de la TUI
-
-- **Objetivo:** el dashboard actual muestra tokens y coste, pero no latencia. Añadir tiempo de respuesta por llamada LLM, por herramienta MCP y por hook, visible en el dashboard y en el panel de debug (F1).
-- **Criterio de aceptación:** el dashboard muestra la latencia media de la última llamada LLM y de la última herramienta ejecutada; el panel F1 muestra duración por evento de hook y herramienta; los datos se registran en el log diario sin secretos.
-- **Prueba en TUI prevista:** arrancar TUI con `uv run python -m app.main`, enviar un mensaje y verificar que el dashboard muestra latencia; pulsar F1 y verificar que hay eventos con duración en ms.
-- **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.
-
 ### P1.5 Health checks automáticos en `/doctor`
 
 - **Objetivo:** `/doctor` es estático y solo muestra configuración. Añadir comprobaciones activas: conectividad con servidores MCP configurados, validez del caché de precios, estado de Langfuse (si configurado), y alerta visual si algún componente no responde.

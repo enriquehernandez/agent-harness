@@ -509,3 +509,12 @@
 - **Tests:** `uv run tom test` → **853 passed, 100 % de cobertura** (835 originales + 18 nuevos del circuit breaker). Sin regressiones.
 - **Prueba en TUI:** arrancar TUI con `AgentHarnessApp().run_test()` y `LLM_PROVIDER=openrouter` (default) → la app arranca correctamente, `agent_loop`, `registry`, `gate` y `critic_tool` se inicializan sin errores. El circuit breaker no interfiere con el funcionamiento normal cuando el proveedor responde correctamente.
 - **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (verificación de arranque con `run_test`) · ✅ seguridad (sin cambios de permisos ni secretos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.
+
+## P1.4 Métricas de latencia en el dashboard de la TUI
+
+- **Objetivo:** el dashboard actual muestra tokens y coste, pero no latencia. Añadir tiempo de respuesta por llamada LLM, por herramienta MCP y por hook, visible en el dashboard y en el panel de debug (F1).
+- **Diseño elegido:** medir el tiempo de ejecución en `AgentLoop.run()` y `AgentLoop.stream()` alrededor de las llamadas LLM (`self.llm.chat()` / `self.llm.stream_chat()`) y de las herramientas (`tool.run()` en `_execute_tool`). Los valores se publican en `LoopResult.llm_latency_ms` y `LoopResult.tool_latencies_ms`, y en los eventos `result` de `stream()`. La TUI muestra `llm_latency_ms` en el dashboard mediante `update_dashboard(..., latency_ms=...)`. Los hooks ya publicaban `duration_ms` en el panel F1.
+- **Estado:** Completada. Cambios en `app/core/harness/loop.py` (medición de latencia en `run()`, `stream()`, `_execute_tool`, y campos en `LoopResult` y eventos `result`), `app/tui/app.py` (parámetro `latency_ms` en `update_dashboard()` y passthrough en `stream_to_chat()`).
+- **Tests:** `uv run tom test` → **858 passed, 100 % de cobertura** (incluye `tests/core/test_latency_metrics.py` con 4 tests y `tests/tui/test_app.py::test_app_update_dashboard_shows_latency`). Sin regressiones.
+- **Prueba en TUI:** `test_app_update_dashboard_shows_latency` verifica que el dashboard muestra `Lat:` con el valor en ms. Además, `AgentHarnessApp().run_test()` arranca correctamente.
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (test de dashboard con latencia) · ✅ seguridad (sin cambios de permisos ni secretos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.

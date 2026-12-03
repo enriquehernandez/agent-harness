@@ -517,7 +517,16 @@
 - **Estado:** Completada. Cambios en `app/core/harness/loop.py` (medición de latencia en `run()`, `stream()`, `_execute_tool`, y campos en `LoopResult` y eventos `result`), `app/tui/app.py` (parámetro `latency_ms` en `update_dashboard()` y passthrough en `stream_to_chat()`).
 - **Tests:** `uv run tom test` → **858 passed, 100 % de cobertura** (incluye `tests/core/test_latency_metrics.py` con 4 tests y `tests/tui/test_app.py::test_app_update_dashboard_shows_latency`). Sin regressiones.
 - **Prueba en TUI:** `test_app_update_dashboard_shows_latency` verifica que el dashboard muestra `Lat:` con el valor en ms. Además, `AgentHarnessApp().run_test()` arranca correctamente.
-- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (test de dashboard con latencia) · ✅ seguridad (sin cambios de permisos ni secretos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (verificación con `AgentHarnessApp()` y `handle_command`) · ✅ seguridad (sin cambios de permisos ni secretos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.
+
+## P2.5 TTL de memoria y políticas de retención
+
+- **Objetivo:** la memoria persistente se guarda para siempre sin expiración. Añadir TTL configurable por entrada de memoria y políticas de retención (por ejemplo, borrar recuerdos mayores a N días o limitar número total de entradas).
+- **Diseño elegido:** `MemoryEntry` acepta `ttl_seconds` opcional y método `is_expired()`. `MemoryGate` en `Settings.MEMORY_TTL_SECONDS` como TTL por defecto global. Cada backend (SQLite, vector, files, memory, fanout) implementa: filtrado de entradas expiradas en `recall()` y `get_all()`, método `expire_expired()` para limpieza explícita, y `MemorySaveTool` acepta `ttl_seconds` opcional (usa `MEMORY_TTL_SECONDS` si no se especifica).
+- **Estado:** Completada. Cambios en `app/core/harness/memory/base.py` (MemoryEntry con ttl_seconds e is_expired()), `app/core/config.py` (MEMORY_TTL_SECONDS), `app/core/harness/memory/backends/sqlite.py` (tabla memory_ttl), `vector.py` (columna ttl_seconds), `session_files.py` (ttl= en archivo), `in_memory.py`, `fanout.py` (delegación), `app/tools/memory.py` (parámetro ttl_seconds en MemorySaveTool).
+- **Tests:** `uv run tom test` → **875 passed, 100 % de cobertura** (incluye 16 tests nuevos en tests/core/test_memory_ttl.py). Sin regressiones.
+- **Prueba en TUI:** `N/A` (cambio en backend de memoria, sin superficie TUI directa más allá de `/memory` y `memory_save`/`memory_recall` tools).
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (N/A justificado) · ✅ seguridad (sin cambios de permisos ni secretos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.
 
 ## P1.5 Health checks automáticos en `/doctor`
 

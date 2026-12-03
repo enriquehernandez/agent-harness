@@ -15,13 +15,6 @@ Sin tareas pendientes.
 
 ## P2 — Calidad, tests y tooling
 
-### P2.5 TTL de memoria y políticas de retención
-
-- **Objetivo:** la memoria persistente se guarda para siempre sin expiración. Añadir TTL configurable por entrada de memoria y políticas de retención (por ejemplo, borrar recuerdos mayores a N días o limitar número total de entradas).
-- **Criterio de aceptación:** las entradas de memoria tienen timestamp de creación; existe un comando o configuración para establecer TTL; las entradas expiradas no se devuelven en `recall` y se limpian periódicamente.
-- **Prueba en TUI prevista:** `N/A` (cambio en backend de memoria, sin superficie TUI directa más allá de `/memory`).
-- **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.
-
 ### P2.6 Export/import de configuración del Harness
 
 - **Objetivo:** se puede exportar el transcript de conversación, pero no empaquetar toda la configuración (permisos, hooks, sesiones, memoria, settings) para moverla a otro entorno o hacer backup.

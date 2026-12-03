@@ -1,6 +1,7 @@
 from datetime import datetime
+from app.core.config import settings
 from app.core.harness.tool import BaseTool, ToolResult
-from app.core.harness.memory.base import MemoryEntry
+from app.core.harness.memory.base import MemoryStore, MemoryEntry
 
 
 class MemorySaveTool(BaseTool):
@@ -12,15 +13,23 @@ class MemorySaveTool(BaseTool):
             "type": "object",
             "properties": {
                 "key": {"type": "string", "description": "Short title."},
-                "value": {"type": "string", "description": "Content to remember."}
+                "value": {"type": "string", "description": "Content to remember."},
+                "ttl_seconds": {
+                    "type": "integer",
+                    "description": "Seconds until this memory expires (optional). Defaults to MEMORY_TTL_SECONDS setting if not provided."
+                }
             },
             "required": ["key", "value"]
         }
 
-    async def run(self, key: str, value: str) -> ToolResult:
+    async def run(self, key: str, value: str, ttl_seconds: int | None = None) -> ToolResult:
         try:
+            # Usar TTL por defecto desde settings si no se especifica explícitamente
+            if ttl_seconds is None:
+                ttl_seconds = settings.MEMORY_TTL_SECONDS
             entry = MemoryEntry(
-                key=key, value=value, timestamp=datetime.now(), kind="fact"
+                key=key, value=value, timestamp=datetime.now(),
+                kind="fact", ttl_seconds=ttl_seconds
             )
             await self.store.save(entry)
             return ToolResult(success=True, content=f"Memory saved: '{key}'.")

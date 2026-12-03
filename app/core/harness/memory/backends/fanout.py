@@ -23,5 +23,10 @@ class FanoutStore(MemoryStore):
         await self.primary.clear()
         await self.secondary.clear()
 
+    async def expire_expired(self) -> None:
+        """Elimina entradas expiradas en ambos backends."""
+        await self.primary.expire_expired()
+        await self.secondary.expire_expired()
+
     async def get_all(self) -> list[MemoryEntry]:
         return await self.primary.get_all()

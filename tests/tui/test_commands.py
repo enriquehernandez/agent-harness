@@ -950,10 +950,17 @@ async def test_cmd_doctor_full_coverage(tmp_path, monkeypatch, mock_app, ctx):
     with patch("app.core.config.settings.LLM_PROVIDER", "openai"):
         with patch("app.core.config.settings.OPENAI_API_KEY", "sk-123"):
             # 🔥 Ya NO parcheamos settings.permissions_file
-            await handle_command("/doctor", ctx, {}, None, mock_app)
-            output = mock_app.write_to_chat.call_args[0][0]
-            assert "LLM configurado" in output
-            assert "Todo en orden" in output
+            # Mock de MCPClient para que la comprobación activa de conectividad tenga éxito
+            with patch("app.tui.commands.MCPClient") as mock_mcp_class:
+                mock_client = AsyncMock()
+                mock_client.connect = AsyncMock(return_value=None)
+                mock_client.disconnect = AsyncMock(return_value=None)
+                mock_mcp_class.return_value = mock_client
+
+                await handle_command("/doctor", ctx, {}, None, mock_app)
+                output = mock_app.write_to_chat.call_args[0][0]
+                assert "LLM configurado" in output
+                assert "Todo en orden" in output
 
 
 @pytest.mark.asyncio
@@ -1045,6 +1052,68 @@ async def test_cmd_doctor_memory_branches(tmp_path, monkeypatch, mock_app, ctx):
                     with patch("app.core.config.settings.MEMORY_BACKEND", "memory"):
                         await handle_command("/doctor", ctx, {}, None, mock_app)
                         assert "Almacenamiento en" in mock_app.write_to_chat.call_args[0][0]
+
+
+@pytest.mark.asyncio
+async def test_cmd_doctor_mcp_connectivity_active_check(tmp_path, monkeypatch,
+                                                        mock_app, ctx):
+    """/doctor verifica conectividad activa con servidores MCP: muestra ✅ si conecta."""
+    monkeypatch.chdir(tmp_path)
+    mock_app.session_manager = MagicMock()
+    mock_app.session_manager.list_sessions.return_value = []
+
+    (tmp_path / "mcp_config.json").write_text(
+        '{"mcpServers": {"git": {"command": "uvx", "args": ["mcp-server-git"]}}}',
+        encoding="utf-8",
+    )
+    (tmp_path / ".harness").mkdir(exist_ok=True)
+    (tmp_path / ".harness" / "permissions.json").write_text("{}")
+
+    with patch("app.core.config.settings.LLM_PROVIDER", "fake"):
+        with patch("app.core.config.settings.OPENAI_API_KEY", "sk-test"):
+            # Mock de MCPClient que se conecta correctamente
+            with patch("app.tui.commands.MCPClient") as mock_mcp_class:
+                mock_client = AsyncMock()
+                mock_client.connect = AsyncMock(return_value=None)
+                mock_client.disconnect = AsyncMock(return_value=None)
+                mock_mcp_class.return_value = mock_client
+
+                await handle_command("/doctor", ctx, {}, None, mock_app)
+                output = mock_app.write_to_chat.call_args[0][0]
+                assert "✅" in output
+                assert "conectado" in output.lower()
+
+
+@pytest.mark.asyncio
+async def test_cmd_doctor_mcp_connectivity_failure(tmp_path, monkeypatch,
+                                                    mock_app, ctx):
+    """/doctor reporta fallo cuando un servidor MCP no responde: muestra ❌ y suma un issue."""
+    monkeypatch.chdir(tmp_path)
+    mock_app.session_manager = MagicMock()
+    mock_app.session_manager.list_sessions.return_value = []
+
+    (tmp_path / "mcp_config.json").write_text(
+        '{"mcpServers": {"git": {"command": "uvx", "args": ["mcp-server-git"]}}}',
+        encoding="utf-8",
+    )
+    (tmp_path / ".harness").mkdir(exist_ok=True)
+    (tmp_path / ".harness" / "permissions.json").write_text("{}")
+
+    with patch("app.core.config.settings.LLM_PROVIDER", "fake"):
+        with patch("app.core.config.settings.OPENAI_API_KEY", "sk-test"):
+            # Mock de MCPClient que falla al conectar
+            with patch("app.tui.commands.MCPClient") as mock_mcp_class:
+                mock_client = AsyncMock()
+                mock_client.connect = AsyncMock(
+                    side_effect=Exception("Conexión rechazada"))
+                mock_client.disconnect = AsyncMock(return_value=None)
+                mock_mcp_class.return_value = mock_client
+
+                await handle_command("/doctor", ctx, {}, None, mock_app)
+                output = mock_app.write_to_chat.call_args[0][0]
+                assert "❌" in output
+                assert "no responde" in output.lower() or "falló" in output.lower()
+                assert "problema(s) crítico(s)" in output
 
 
 @pytest.mark.asyncio

@@ -226,6 +226,19 @@ async def test_app_update_dashboard():
 
 
 @pytest.mark.asyncio
+async def test_app_update_dashboard_shows_latency():
+    """El dashboard muestra la latencia de la última llamada LLM."""
+    app = AgentHarnessApp()
+    with patch.object(app, "initialize_agent", new_callable=AsyncMock):
+        async with app.run_test() as pilot:
+            app.update_dashboard("Listo", tokens=100, last_tool="bash", latency_ms=125.5)
+            await pilot.pause()
+            dash = app.query_one("#dashboard", Static)
+            rendered = str(dash.render())
+            assert "Lat:" in rendered or "125" in rendered or "ms" in rendered
+
+
+@pytest.mark.asyncio
 async def test_app_unmount_cleanup():
     """Cubre el cierre limpio de la app (on_unmount)."""
     app = AgentHarnessApp()

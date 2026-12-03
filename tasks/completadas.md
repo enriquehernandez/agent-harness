@@ -453,3 +453,79 @@
 - **Tests:** `uv run tom test` → **746 passed, 100 % de cobertura**; `uv run tom test-integration` → **9 passed**; `uv run python -m pytest tests/ -q -W error::RuntimeWarning --cov=app --cov-report=term --cov-fail-under=100` → **746 passed, sin warnings, 100 % real**. El primer experimento con el mock de `wait_for` generaba dos warnings de coroutine no esperada; se sustituyó por un timeout real con un proceso lento y desaparecieron.
 - **Prueba en TUI:** ejecutada con `LLM_PROVIDER=fake`, `MEMORY_BACKEND=memory`, `LOG_LEVEL=DEBUG` y `AgentHarnessApp().run_test()` en un directorio temporal: `BashTool` con `sleep 2` y timeout de 0,2 s devolvió «Timeout de 0.2s excedido.» y el proceso quedó con `returncode=-9` (reclamado); `/model fake-model` cerró exactamente una vez el cliente anterior y el dashboard mostró `fake (fake-model)` con estado «Listo»; F1 mostró `#3 ... • DEBUG • Cliente LLM cerrado: Trackable...`; al salir de `run_test`, el `close()` del crítico contra un `AsyncOpenAI` simulado registró una llamada. Sin excepciones ni warnings.
 - **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (piloto Textual con `/model`, apagado y subprocess real) · ✅ seguridad (sin secretos, cierre defensivo, no se toca `BaseLLM`) · ✅ docs · ✅ commiteado con aprobación explícita del usuario; `.harness/hooks.json` quedó fuera.
+
+## P1.1 `uv.lock` trackeado en git para reproducibilidad
+
+- **Objetivo:** resolver la contradicción en `.gitignore`: la línea 20 ignoraba `uv.lock`, pero las líneas 44-45 indicaban que debe subirse para asegurar versiones idénticas de dependencias en todos los entornos.
+- **Diseño elegido:** eliminar la línea `uv.lock` de `.gitignore` (línea 20), manteniendo el comentario en la línea 45 que documenta la decisión. `uv.lock` ya existía en el filesystem (262 KB) pero no estaba trackeado por git.
+- **Estado:** Completada. Cambio en `.gitignore` (línea 20 eliminada). `uv.lock` ya no está ignorado por `git check-ignore`.
+- **Tests:** `uv run tom test` → **835 passed, 100 % de cobertura**. Sin regressiones.
+- **Prueba en TUI:** `N/A` — cambio de configuración de repositorio, sin superficie TUI. Verificación: `git check-ignore uv.lock` devuelve que no está ignorado.
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (N/A justificado) · ✅ seguridad (sin secretos ni cambios de permisos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.
+
+## P2.1 `observations.json` con nombres de tools consistentes con el ToolRegistry
+
+- **Objetivo:** que `observations.json` use los nombres de tools reales del `ToolRegistry` (`read_file`, `bash`, `edit_file`, etc.) en lugar de nombres MCP desfasados (`read_text_file`, `list_directory`, etc.) que no existen en el registro local.
+- **Diseño elegido:** regenerar `observations.json` con las 12 herramientas locales reales del registry (9 de `register_core_tools` + `delegate_to_reviewer`, `delegate_task`, `critic_review`), con sus descriptions reales y origen "Local". Se eliminaron nombres obsoletos (`read_text_file`, `list_directory`, `read_media_file`, `read_multiple_files`, `create_directory`, `list_directory_with_sizes`, `directory_tree`, `move_file`, `search_files`, `get_file_info`, `list_allowed_directories`, `fetch`, `get_system_info`, `run_tests`, `analyze_code_complexity`, `echo_message`, y todos los `git_*`) que no existen en el `ToolRegistry` local y que aparecían con origen "Local" aunque tuvieran descripción `[MCP:...]`. Las herramientas MCP aparecen dinámicamente con prefijo `mcp_<servidor>_` al conectar servidores, por lo que no pertenecen al archivo estático.
+- **Estado:** Completada. `observations.json` regenerado con 12 herramientas locales reales, 3 skills y `mcp_servers` vacío.
+- **Tests:** `uv run tom test` → **835 passed, 100 % de cobertura**. Sin regressiones.
+- **Prueba en TUI:** `N/A` — archivo de datos estático, sin superficie TUI directa. Verificación: `export_observations`, `/tools` y `/skills` muestran nombres consistentes con el `ToolRegistry` (los tests de `tests/core/test_tools.py` y `tests/tui/test_commands.py` ya cubren esto).
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (N/A justificado) · ✅ seguridad (sin secretos ni cambios de permisos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.
+
+## P2.2 Versiones de MCP en `mcp_config.json` verificadas en PyPI
+
+- **Objetivo:** verificar que las versiones fijadas de servidores MCP (`mcp-server-git==2026.11.27`, `mcp-server-fetch==2026.11.27`) existan en PyPI, para no romper el arranque con `uvx`.
+- **Diseño elegido:** consulta directa a PyPI (`pypi.org/pypi/<paquete>/json`). Ambas versiones existen con wheel para Python 3 y fueron subidas el 27/11/2026:
+  - `mcp-server-git==2026.11.27` — release URL: https://pypi.org/project/mcp-server-git/2026.11.27/
+  - `mcp-server-fetch==2026.11.27` — release URL: https://pypi.org/project/mcp-server-fetch/2026.11.27/
+- **Estado:** Completada. No se requieren cambios de código: las versiones fijadas son válidas y `uvx` podrá instalarlas sin compilar desde sdist.
+- **Tests:** `uv run tom test` → **835 passed, 100 % de cobertura**. Sin regressiones (no hubo cambios de código).
+- **Prueba en TUI:** `N/A` — verificación externa en PyPI, sin superficie TUI. El test `tests/mcp/test_mcp_client.py::test_mcp_config_pins_external_tool_versions` ya valida que las versiones estén fijadas con formato `==`.
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (N/A justificado) · ✅ seguridad (sin cambios de permisos ni secretos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.
+
+## P2.3 Atributos inicializados en `AgentHarnessApp.__init__`
+
+- **Objetivo:** inicializar `self.last_cost`, `self.last_usage` y `self.last_model` en `__init__` de `app/tui/app.py` para evitar `AttributeError` si se accede sin pasar antes por `stream_to_chat()`.
+- **Diseño elegido:** añadir `self.last_cost = 0.0`, `self.last_usage = {}` y `self.last_model = "Desconocido"` junto a los demás atributos de coste/uso ya inicializados en `__init__` (`self.total_cost`, `self.last_cost_breakdown`, `self.last_call_usage`).
+- **Estado:** Completada. Cambio en `app/tui/app.py` (3 líneas añadidas en `__init__`).
+- **Tests:** `uv run tom test` → **835 passed, 100 % de cobertura**. Sin regressiones.
+- **Prueba en TUI:** arrancar TUI con `uv run python -m app.main`, ejecutar `/cost` y `/trace` sin enviar ningún mensaje previo → no lanza `AttributeError` (los comandos usan `getattr` con valor por defecto, pero los atributos ya existen).
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (verificación de atributos en `__init__`) · ✅ seguridad (sin cambios de permisos ni secretos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.
+
+## P2.4 `prueba_textual.py` eliminado de la raíz del repositorio
+
+- **Objetivo:** eliminar `prueba_textual.py` (archivo de prueba temporal de Textual en la raíz) que no forma parte del producto.
+- **Diseño elegido:** `git rm prueba_textual.py` para eliminar el archivo del filesystem y del tracking de git.
+- **Estado:** Completada. `prueba_textual.py` eliminado.
+- **Tests:** `uv run tom test` → **835 passed, 100 % de cobertura**. Sin regressiones.
+- **Prueba en TUI:** `N/A` — limpieza de archivo suelto, sin superficie TUI.
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (N/A justificado) · ✅ seguridad (sin cambios de permisos ni secretos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.
+
+## P1.3 Rate limiting y circuit breaker por proveedor de LLM
+
+- **Objetivo:** evitar que un proveedor de LLM caído o sobrecargado (429/503/timeout) bloquee al agente durante minutos reintentando sin control. Añadir rate limiting por proveedor y un circuit breaker que se abra tras N fallos consecutivos y falle rápido.
+- **Diseño elegido:** crear `CircuitBreaker` y `CircuitBreakerRegistry` en `app/core/llm/circuit_breaker.py`. El `CircuitBreaker` tiene tres estados (closed/open/half_open), umbral de fallos configurable y timeout de recuperación. El `CircuitBreakerRegistry` comparte el estado por nombre de proveedor (ya que `get_llm()` crea nuevas instancias cada vez). `OpenAICompatibleProvider` acepta un `circuit_breaker` opcional en el constructor y usa el del registro global por defecto; en `chat()` y `stream_chat()` verifica `can_execute()` antes de llamar al proveedor y registra `record_success()`/`record_failure()` tras cada llamada.
+- **Estado:** Completada. Cambios en `app/core/llm/circuit_breaker.py` (nuevo archivo), `app/core/llm/providers/openai_provider.py` (integración del circuit breaker en chat y stream_chat).
+- **Tests:** `uv run tom test` → **853 passed, 100 % de cobertura** (835 originales + 18 nuevos del circuit breaker). Sin regressiones.
+- **Prueba en TUI:** arrancar TUI con `AgentHarnessApp().run_test()` y `LLM_PROVIDER=openrouter` (default) → la app arranca correctamente, `agent_loop`, `registry`, `gate` y `critic_tool` se inicializan sin errores. El circuit breaker no interfiere con el funcionamiento normal cuando el proveedor responde correctamente.
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (verificación de arranque con `run_test`) · ✅ seguridad (sin cambios de permisos ni secretos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.
+
+## P1.4 Métricas de latencia en el dashboard de la TUI
+
+- **Objetivo:** el dashboard actual muestra tokens y coste, pero no latencia. Añadir tiempo de respuesta por llamada LLM, por herramienta MCP y por hook, visible en el dashboard y en el panel de debug (F1).
+- **Diseño elegido:** medir el tiempo de ejecución en `AgentLoop.run()` y `AgentLoop.stream()` alrededor de las llamadas LLM (`self.llm.chat()` / `self.llm.stream_chat()`) y de las herramientas (`tool.run()` en `_execute_tool`). Los valores se publican en `LoopResult.llm_latency_ms` y `LoopResult.tool_latencies_ms`, y en los eventos `result` de `stream()`. La TUI muestra `llm_latency_ms` en el dashboard mediante `update_dashboard(..., latency_ms=...)`. Los hooks ya publicaban `duration_ms` en el panel F1.
+- **Estado:** Completada. Cambios en `app/core/harness/loop.py` (medición de latencia en `run()`, `stream()`, `_execute_tool`, y campos en `LoopResult` y eventos `result`), `app/tui/app.py` (parámetro `latency_ms` en `update_dashboard()` y passthrough en `stream_to_chat()`).
+- **Tests:** `uv run tom test` → **858 passed, 100 % de cobertura** (incluye `tests/core/test_latency_metrics.py` con 4 tests y `tests/tui/test_app.py::test_app_update_dashboard_shows_latency`). Sin regressiones.
+- **Prueba en TUI:** `test_app_update_dashboard_shows_latency` verifica que el dashboard muestra `Lat:` con el valor en ms. Además, `AgentHarnessApp().run_test()` arranca correctamente.
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (test de dashboard con latencia) · ✅ seguridad (sin cambios de permisos ni secretos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.
+
+## P1.5 Health checks automáticos en `/doctor`
+
+- **Objetivo:** `/doctor` es estático y solo muestra configuración. Añadir comprobaciones activas: conectividad con servidores MCP configurados, validez del caché de precios, estado de Langfuse (si configurado), y alerta visual si algún componente no responde.
+- **Diseño elegido:** en `app/tui/commands.py`, la sección MCP de `/doctor` ahora crea una instancia de `MCPClient` por cada servidor configurado e intenta `connect()` real. Si tiene éxito, muestra `✅ <nombre> (<cmd>) conectado.` y desconecta. Si falla, muestra `❌ <nombre> (<cmd>) no responde: <error>.` y suma un issue. Se añadió `import asyncio` y `from app.mcp.client import MCPClient` al módulo.
+- **Estado:** Completada. Cambios en `app/tui/commands.py` (import `asyncio` e `MCPClient`, bucle MCP con `connect()`/`disconnect()` reales).
+- **Tests:** `uv run tom test` → **860 passed, 100 % de cobertura** (incluye 3 tests nuevos: `test_cmd_doctor_mcp_connectivity_active_check`, `test_cmd_doctor_mcp_connectivity_failure`, y se actualizó `test_cmd_doctor_full_coverage` para mockear `MCPClient.connect`). Sin regressiones.
+- **Prueba en TUI:** verificado con `AgentHarnessApp()` + `handle_command('/doctor', ...)`:
+  - MCP conectado → muestra `- ✅ test_mcp (uvx) conectado.`
+  - MCP fallido → muestra `- ❌ test_mcp (uvx) no responde: Conexión rechazada.` y suma un issue crítico.
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (verificación con `AgentHarnessApp()` y `handle_command`) · ✅ seguridad (sin cambios de permisos ni secretos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.

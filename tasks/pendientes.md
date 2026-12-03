@@ -11,34 +11,41 @@ Sin tareas pendientes.
 
 ## P1 — Funcionales y estabilidad
 
-### P1.1 `uv.lock` ignorado en `.gitignore` pero requerido para reproducibilidad
-- **Objetivo:** resolver la contradicción en `.gitignore`: la línea 20 ignora `uv.lock`, pero las líneas 45-46 indican que debe subirse para asegurar versiones idénticas de dependencias en todos los entornos.
-- **Criterio de aceptación:** `uv.lock` trackeado por git y `.gitignore` actualizado para no ignorarlo.
-- **Prueba en TUI prevista:** `N/A` (cambio de configuración de repo, sin superficie TUI).
-- **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.
+Sin tareas pendientes.
 
 ## P2 — Calidad, tests y tooling
 
-### P2.1 `observations.json` con nombres de tools obsoletos
-- **Objetivo:** que `observations.json` use los nombres de tools reales del registry (`read_file`, `bash`, `edit_file`, etc.) en lugar de nombres MCP desfasados (`read_text_file`, `list_directory`, `read_text_file`).
-- **Criterio de aceptación:** `export_observations`, `/tools` y `/skills` muestran nombres consistentes con el `ToolRegistry`.
-- **Prueba en TUI prevista:** `N/A` (archivo de datos, sin superficie TUI directa).
+### P2.5 TTL de memoria y políticas de retención
+
+- **Objetivo:** la memoria persistente se guarda para siempre sin expiración. Añadir TTL configurable por entrada de memoria y políticas de retención (por ejemplo, borrar recuerdos mayores a N días o limitar número total de entradas).
+- **Criterio de aceptación:** las entradas de memoria tienen timestamp de creación; existe un comando o configuración para establecer TTL; las entradas expiradas no se devuelven en `recall` y se limpian periódicamente.
+- **Prueba en TUI prevista:** `N/A` (cambio en backend de memoria, sin superficie TUI directa más allá de `/memory`).
 - **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.
 
-### P2.2 Versiones de futuro en `mcp_config.json`
-- **Objetivo:** revisar que las versiones fijadas de servidores MCP (`mcp-server-git==2026.11.27`, `mcp-server-fetch==2026.11.27`) existan y sean correctas, para no romper el arranque con `uvx`.
-- **Criterio de aceptación:** `uv run tom dev` arranca y registra las 35 tools MCP sin errores de versión no encontrada.
-- **Prueba en TUI prevista:** `N/A` (cambio de configuración MCP, sin interacción TUI directa más allá del arranque).
+### P2.6 Export/import de configuración del Harness
+
+- **Objetivo:** se puede exportar el transcript de conversación, pero no empaquetar toda la configuración (permisos, hooks, sesiones, memoria, settings) para moverla a otro entorno o hacer backup.
+- **Criterio de aceptación:** existe un comando o script que exporta toda la configuración y datos del Harness a un archivo comprimido, y otro que lo importa en un directorio limpio sin perder datos.
+- **Prueba en TUI prevista:** `N/A` (cambio de utilidad de configuración, sin superficie TUI directa).
 - **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.
 
-### P2.3 Atributos no inicializados en `AgentHarnessApp.__init__`
-- **Objetivo:** inicializar `self.last_cost`, `self.last_usage` y `self.last_model` en `__init__` de `app/tui/app.py` para evitar `AttributeError` si se accede sin pasar antes por `stream_to_chat()`.
-- **Criterio de aceptación:** los comandos `/cost` y `/trace` funcionan desde el arranque sin depender de un turno previo.
-- **Prueba en TUI prevista:** arrancar TUI con `uv run python -m app.main`, ejecutar `/cost` y `/trace` sin enviar ningún mensaje previo → no lanza `AttributeError`.
+### P2.7 Autenticación y roles de usuario en Permission Gate
+
+- **Objetivo:** el Permission Gate controla herramientas pero no hay concepto de usuarios ni roles. Si varias personas comparten la TUI, no hay aislamiento ni auditoría de quién aprobó qué acción.
+- **Criterio de aceptación:** el Permission Gate identifica al usuario que responde una petición de permiso; se registra en el log quién aprobó/denegó cada firma; existen roles con distintos niveles de acceso a herramientas sensibles.
+- **Prueba en TUI prevista:** `N/A` (cambio de seguridad y permisos, sin superficie TUI directa más allá del modal de permisos).
 - **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.
 
-### P2.4 `prueba_textual.py` en la raíz del repositorio
-- **Objetivo:** eliminar `prueba_textual.py` (archivo de prueba temporal de Textual en la raíz) que no forma parte del producto.
-- **Criterio de aceptación:** `prueba_textual.py` eliminado del sistema de archivos y de git.
-- **Prueba en TUI prevista:** `N/A` (limpieza de archivo suelto, sin superficie TUI).
+### P2.8 Benchmarking / golden set para evaluación de respuestas
+
+- **Objetivo:** el crítico revisa coherencia de las respuestas, pero no hay forma automática de evaluar precisión factual frente a un conjunto de pruebas de referencia.
+- **Criterio de aceptación:** existe un conjunto de preguntas de referencia (golden set) con respuestas esperadas; un script de evaluación compara las respuestas del agente contra el golden set y reporta aciertos/fallos.
+- **Prueba en TUI prevista:** `N/A` (script de evaluación offline, sin superficie TUI).
+- **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.
+
+### P2.9 ADRs (Architecture Decision Records)
+
+- **Objetivo:** el `PRODUCT_BLUEPRint` documenta decisiones, pero no hay ADRs formales para decisiones importantes (por ejemplo, por qué `cryptography==48.0.0`, por qué el crítico usa `A2A_REVIEWER_MODEL`, por qué `context_window` se separó de `max_output_tokens`).
+- **Criterio de aceptación:** existe un directorio `docs/adr/` con documentos numerados que registran decisiones de arquitectura, contexto, alternativas consideradas y consecuencias.
+- **Prueba en TUI prevista:** `N/A` (documentación, sin superficie TUI).
 - **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.

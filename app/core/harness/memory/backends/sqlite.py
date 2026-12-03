@@ -65,36 +65,28 @@ class SQLiteStore(MemoryStore):
         match_expr = " ".join(
             '"' + token.replace('"', '""') + '"' for token in tokens)
         cursor = self.conn.execute(
-            'SELECT key, value, kind, timestamp FROM memories WHERE memories MATCH ? LIMIT ?',
+            'SELECT m.key, m.value, m.kind, m.timestamp, t.ttl_seconds '
+            'FROM memories m LEFT JOIN memory_ttl t ON m.key = t.key '
+            'WHERE memories MATCH ? LIMIT ?',
             (match_expr, limit),
         )
         results = [
             MemoryEntry(
-                key=k, value=v, kind=kd, timestamp=datetime.fromisoformat(ts)
+                key=k, value=v, kind=kd, timestamp=datetime.fromisoformat(ts),
+                ttl_seconds=ttl,
             )
-            for k, v, kd, ts in cursor.fetchall()
+            for k, v, kd, ts, ttl in cursor.fetchall()
         ]
         return self._filter_expired(results)
 
     def _filter_expired(self, entries: list[MemoryEntry]) -> list[MemoryEntry]:
-        """Filtra las entradas expiradas por TTL consultando la tabla memory_ttl."""
+        """Filtra las entradas expiradas por TTL."""
         if not entries:
             return []
-        now = datetime.now()
         valid = []
         for entry in entries:
-            if entry.ttl_seconds is not None:
-                continue
-            # Buscar TTL en la tabla auxiliar
-            row = self.conn.execute(
-                "SELECT ttl_seconds FROM memory_ttl WHERE key = ?",
-                (entry.key,),
-            ).fetchone()
-            if row is not None and row[0] is not None:
-                entry.ttl_seconds = row[0]
-            if entry.is_expired():
-                continue
-            valid.append(entry)
+            if not entry.is_expired():
+                valid.append(entry)
         return valid
 
     def preamble(self, limit: int = 5) -> str:
@@ -117,14 +109,20 @@ class SQLiteStore(MemoryStore):
     async def get_all(self) -> list[MemoryEntry]:
         """Devuelve todas las entradas de memoria (sin expiradas)."""
         cursor = self.conn.execute(
-            "SELECT key, value, kind, timestamp FROM memories ORDER BY rowid"
+            "SELECT m.key, m.value, m.kind, m.timestamp, t.ttl_seconds "
+            "FROM memories m LEFT JOIN memory_ttl t ON m.key = t.key "
+            "ORDER BY m.rowid"
         )
-        results = [
-            MemoryEntry(key=k, value=v, kind=kd,
-                        timestamp=datetime.fromisoformat(ts))
-            for k, v, kd, ts in cursor.fetchall()
-        ]
-        return self._filter_expired(results)
+        results = []
+        for row in cursor.fetchall():
+            entry = MemoryEntry(
+                key=row[0], value=row[1], kind=row[2],
+                timestamp=datetime.fromisoformat(row[3]),
+                ttl_seconds=row[4],
+            )
+            if not entry.is_expired():
+                results.append(entry)
+        return results
 
     async def expire_expired(self) -> None:
         """Elimina las entradas expiradas por TTL de la base de datos."""

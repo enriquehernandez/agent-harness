@@ -15,13 +15,6 @@ Sin tareas pendientes.
 
 ## P2 — Calidad, tests y tooling
 
-### P2.6 Export/import de configuración del Harness
-
-- **Objetivo:** se puede exportar el transcript de conversación, pero no empaquetar toda la configuración (permisos, hooks, sesiones, memoria, settings) para moverla a otro entorno o hacer backup.
-- **Criterio de aceptación:** existe un comando o script que exporta toda la configuración y datos del Harness a un archivo comprimido, y otro que lo importa en un directorio limpio sin perder datos.
-- **Prueba en TUI prevista:** `N/A` (cambio de utilidad de configuración, sin superficie TUI directa).
-- **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.
-
 ### P2.7 Autenticación y roles de usuario en Permission Gate
 
 - **Objetivo:** el Permission Gate controla herramientas pero no hay concepto de usuarios ni roles. Si varias personas comparten la TUI, no hay aislamiento ni auditoría de quién aprobó qué acción.

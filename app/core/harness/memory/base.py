@@ -1,6 +1,8 @@
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+
+_UNSET = object()  # Centinela para distinguir "no especificado" de None explícito
 
 
 @dataclass
@@ -9,11 +11,11 @@ class MemoryEntry:
     value: str
     timestamp: datetime
     kind: str = "fact"  # "fact", "session_summary", "preference"
-    ttl_seconds: int | None = None  # None = sin expiración (usa MEMORY_TTL_SENS_SECONDS si está configurado)
+    ttl_seconds: int | None = _UNSET  # None = sin expiración; _UNSET = usar MEMORY_TTL_SECONDS
 
     def __post_init__(self):
         """Aplica TTL por defecto desde settings si no se especifica explícitamente."""
-        if self.ttl_seconds is None:
+        if self.ttl_seconds is _UNSET:
             from app.core.config import settings
             self.ttl_seconds = settings.MEMORY_TTL_SECONDS
 

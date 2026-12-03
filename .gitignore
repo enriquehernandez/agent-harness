@@ -17,7 +17,6 @@ wheels/
 .installed.cfg
 *.egg
 MANIFEST
-uv.lock
 
 # ==========================================
 # Variables de Entorno (¡CRÍTICO!)

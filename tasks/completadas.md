@@ -538,3 +538,12 @@
   - MCP conectado → muestra `- ✅ test_mcp (uvx) conectado.`
   - MCP fallido → muestra `- ❌ test_mcp (uvx) no responde: Conexión rechazada.` y suma un issue crítico.
 - **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (verificación con `AgentHarnessApp()` y `handle_command`) · ✅ seguridad (sin cambios de permisos ni secretos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.
+
+## P2.6 Export/import de configuración del Harness
+
+- **Objetivo:** empaquetar toda la configuración y datos del Harness (permisos, hooks, sesiones, memoria, settings/config) para moverla a otro entorno o hacer backup, más allá del export de transcript.
+- **Diseño elegido:** `app/core/harness/export_import.py` expone `export_harness(source_dir, output_archive)` e `import_harness(input_archive, restore_dir)` usando `.tar.gz`. Exporta el contenido del directorio fuente y excluye basura de proyecto (`.git`, `.venv`, `__pycache__`, `.pytest_cache`, `.mypy_cache`, `htmlcov`, `node_modules`, `.DS_Store`). La importación valida miembros antes de extraer (rechaza rutas absolutas/backslash, traversal, dispositivos/FIFOs y symlinks que apunten fuera del destino) y usa `extractall(..., filter="data")`. No expone superficie TUI.
+- **Estado:** Completada. API disponible en `app/core/harness/export_import.py`.
+- **Tests:** `tests/core/test_export_import.py` (export/import, contenido restaurado, errores de fuente/archivo/tar inválido, path traversal, nombres absolutos/backslash, FIFO, symlinks absolutos/fuera de destino, symlink seguro, exclusión de basura). `uv run pytest tests/core/test_export_import.py -q` → 14 passed. `uv run tom test` → 891 passed, 100.00% cobertura total (con `tests/core/test_permission_auth.py` P2.7 aparcado fuera de `tests/` por decisión del usuario).
+- **Prueba en TUI:** `N/A` (utilidad de configuración/backend, sin superficie TUI directa). Verificación de sustitución: tests de export/import y suite completa en verde con 100% de cobertura.
+- **DoD:** ✅ tests/cobertura · ✅ TUI (N/A justificado) · ✅ seguridad (validación anti path traversal/symlinks, sin secretos en logs; el backup puede incluir `.env` si existe en el directorio fuente) · ✅ docs (registro en tareas) · ✅ commit con aprobación explícita del usuario.

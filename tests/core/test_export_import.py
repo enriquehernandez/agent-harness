@@ -202,3 +202,132 @@ class TestExportImport:
         session_data = json.loads(session_files[0].read_text())
         assert session_data["session_id"] == "test_session_1"
         assert session_data["message_count"] == 2
+
+    def test_export_raises_if_source_missing(self, tmp_path):
+        """export_harness debe fallar con claridad si el directorio fuente no existe."""
+        import pytest
+
+        with pytest.raises(FileNotFoundError):
+            export_harness(tmp_path / "no_existe", tmp_path / "out.tar.gz")
+
+    def test_import_raises_if_archive_missing(self, tmp_path):
+        """import_harness debe fallar si el archivo no existe."""
+        import pytest
+
+        with pytest.raises(FileNotFoundError):
+            import_harness(tmp_path / "nope.tar.gz", tmp_path / "restore")
+
+    def test_import_raises_if_not_tar(self, tmp_path):
+        """import_harness debe rechazar archivos que no son tar."""
+        import pytest
+
+        bad = tmp_path / "bad.tar.gz"
+        bad.write_text("esto no es un tar")
+        with pytest.raises(ValueError):
+            import_harness(bad, tmp_path / "restore")
+
+    def test_import_rejects_path_traversal(self, tmp_path):
+        """import_harness no debe extraer miembros fuera del directorio destino."""
+        import io
+        import pytest
+
+        archive = tmp_path / "evil.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            info = tarfile.TarInfo(name="../escape.txt")
+            data = b"pwned"
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+
+        restore_dir = tmp_path / "safe"
+        with pytest.raises(ValueError):
+            import_harness(archive, restore_dir)
+        assert not (tmp_path / "escape.txt").exists()
+
+    def test_export_skips_junk_dirs(self, tmp_path):
+        """export_harness no debe incluir directorios basura del proyecto."""
+        source_dir = _make_fake_harness_dir(tmp_path)
+        (source_dir / ".git").mkdir()
+        (source_dir / ".git" / "config").write_text("x")
+        (source_dir / "__pycache__").mkdir()
+        (source_dir / "__pycache__" / "x.pyc").write_bytes(b"x")
+        (source_dir / ".venv").mkdir()
+        (source_dir / ".venv" / "pyvenv.cfg").write_text("x")
+        output_archive = tmp_path / "harness_backup.tar.gz"
+
+        export_harness(source_dir, output_archive)
+
+        with tarfile.open(output_archive, "r:gz") as tar:
+            names = tar.getnames()
+        assert not any(n == ".git" or n.startswith(".git/") for n in names)
+        assert not any("__pycache__" in n for n in names)
+        assert not any(n == ".venv" or n.startswith(".venv/") for n in names)
+
+    def test_import_rejects_absolute_and_backslash_names(self, tmp_path):
+        """Nombres absolutos o con backslash se rechazan."""
+        import io, pytest
+
+        for name in ("/abs.txt", "\\win.txt", ""):
+            safe = name.replace("/", "_").replace("\\", "_") or "empty"
+            archive = tmp_path / f"bad_{safe}.tar.gz"
+            with tarfile.open(archive, "w:gz") as tar:
+                info = tarfile.TarInfo(name=name)
+                data = b"x"
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+            with pytest.raises(ValueError):
+                import_harness(archive, tmp_path / f"out_{safe}")
+
+    def test_import_rejects_special_files(self, tmp_path):
+        """Dispositivos/FIFOs no deben extraerse."""
+        import io, pytest
+
+        archive = tmp_path / "special.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            info = tarfile.TarInfo(name="fifo")
+            info.type = tarfile.FIFOTYPE
+            tar.addfile(info)
+        with pytest.raises(ValueError):
+            import_harness(archive, tmp_path / "out_special")
+
+    def test_import_rejects_symlink_escape(self, tmp_path):
+        """Symlinks que apuntan fuera del destino se rechazan."""
+        import pytest
+
+        archive = tmp_path / "sym.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            info = tarfile.TarInfo(name="link")
+            info.type = tarfile.SYMTYPE
+            info.linkname = "../outside"
+            tar.addfile(info)
+        with pytest.raises(ValueError):
+            import_harness(archive, tmp_path / "out_sym")
+
+    def test_import_rejects_absolute_symlink(self, tmp_path):
+        """Symlinks con destino absoluto se rechazan."""
+        import pytest
+
+        archive = tmp_path / "absym.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            info = tarfile.TarInfo(name="link")
+            info.type = tarfile.SYMTYPE
+            info.linkname = "/etc/passwd"
+            tar.addfile(info)
+        with pytest.raises(ValueError):
+            import_harness(archive, tmp_path / "out_absym")
+
+    def test_import_allows_safe_symlink(self, tmp_path):
+        """Un symlink que apunta dentro del destino es válido."""
+        # Crea un tar con un archivo y un symlink relativo seguro.
+        archive = tmp_path / "ok.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            data = b"hello"
+            info = tarfile.TarInfo(name="dir/file.txt")
+            info.size = len(data)
+            tar.addfile(info, __import__("io").BytesIO(data))
+            link = tarfile.TarInfo(name="dir/link.txt")
+            link.type = tarfile.SYMTYPE
+            link.linkname = "file.txt"
+            tar.addfile(link)
+        restore = tmp_path / "restored_ok"
+        import_harness(archive, restore)
+        assert (restore / "dir" / "file.txt").read_bytes() == b"hello"

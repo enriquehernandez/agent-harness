@@ -1,6 +1,7 @@
 import asyncio
 import time
 from datetime import datetime, timedelta
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -140,6 +141,23 @@ async def test_sqlite_store_expire_expired_removes_expired(tmp_path):
     assert "expirado" not in keys
     assert "vivo" in keys
 
+@pytest.mark.asyncio
+async def test_session_files_expire_expired_skips_unreadable_file(tmp_path, monkeypatch):
+    """expire_expired() ignora archivos que no se pueden leer."""
+    store = SessionFilesStore(base_dir=tmp_path)
+    bad = tmp_path / "bad.md"
+    bad.write_text("contenido", encoding="utf-8")
+
+    original = Path.read_text
+
+    def fake_read(self, *a, **k):
+        if self.name == "bad.md":
+            raise OSError("no readable")
+        return original(self, *a, **k)
+
+    monkeypatch.setattr(Path, "read_text", fake_read)
+    await store.expire_expired()  # no debe lanzar
+
 
 @pytest.mark.asyncio
 async def test_sqlite_store_recall_limit_zero_with_ttl(tmp_path):
@@ -202,6 +220,23 @@ async def test_in_memory_store_expire_expired(tmp_path):
     assert "expirado" not in keys
     assert "vivo" in keys
 
+@pytest.mark.asyncio
+async def test_session_files_expire_expired_skips_unreadable_file(tmp_path, monkeypatch):
+    """expire_expired() ignora archivos que no se pueden leer."""
+    store = SessionFilesStore(base_dir=tmp_path)
+    bad = tmp_path / "bad.md"
+    bad.write_text("contenido", encoding="utf-8")
+
+    original = Path.read_text
+
+    def fake_read(self, *a, **k):
+        if self.name == "bad.md":
+            raise OSError("no readable")
+        return original(self, *a, **k)
+
+    monkeypatch.setattr(Path, "read_text", fake_read)
+    await store.expire_expired()  # no debe lanzar
+
 
 # ==========================================
 # SESSION FILES STORE con TTL
@@ -251,6 +286,23 @@ async def test_session_files_store_expire_expired(tmp_path):
     keys = [e.key for e in all_after]
     assert "expirado" not in keys
     assert "vivo" in keys
+
+@pytest.mark.asyncio
+async def test_session_files_expire_expired_skips_unreadable_file(tmp_path, monkeypatch):
+    """expire_expired() ignora archivos que no se pueden leer."""
+    store = SessionFilesStore(base_dir=tmp_path)
+    bad = tmp_path / "bad.md"
+    bad.write_text("contenido", encoding="utf-8")
+
+    original = Path.read_text
+
+    def fake_read(self, *a, **k):
+        if self.name == "bad.md":
+            raise OSError("no readable")
+        return original(self, *a, **k)
+
+    monkeypatch.setattr(Path, "read_text", fake_read)
+    await store.expire_expired()  # no debe lanzar
 
 
 # ==========================================
@@ -311,6 +363,23 @@ async def test_session_files_store_expire_expired_removes_expired(tmp_path):
     keys = [e.key for e in all_after]
     assert "expirado" not in keys
     assert "vivo" in keys
+
+@pytest.mark.asyncio
+async def test_session_files_expire_expired_skips_unreadable_file(tmp_path, monkeypatch):
+    """expire_expired() ignora archivos que no se pueden leer."""
+    store = SessionFilesStore(base_dir=tmp_path)
+    bad = tmp_path / "bad.md"
+    bad.write_text("contenido", encoding="utf-8")
+
+    original = Path.read_text
+
+    def fake_read(self, *a, **k):
+        if self.name == "bad.md":
+            raise OSError("no readable")
+        return original(self, *a, **k)
+
+    monkeypatch.setattr(Path, "read_text", fake_read)
+    await store.expire_expired()  # no debe lanzar
 
 
 # ==========================================

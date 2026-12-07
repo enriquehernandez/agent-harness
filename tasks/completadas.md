@@ -517,7 +517,16 @@
 - **Estado:** Completada. Cambios en `app/core/harness/loop.py` (medición de latencia en `run()`, `stream()`, `_execute_tool`, y campos en `LoopResult` y eventos `result`), `app/tui/app.py` (parámetro `latency_ms` en `update_dashboard()` y passthrough en `stream_to_chat()`).
 - **Tests:** `uv run tom test` → **858 passed, 100 % de cobertura** (incluye `tests/core/test_latency_metrics.py` con 4 tests y `tests/tui/test_app.py::test_app_update_dashboard_shows_latency`). Sin regressiones.
 - **Prueba en TUI:** `test_app_update_dashboard_shows_latency` verifica que el dashboard muestra `Lat:` con el valor en ms. Además, `AgentHarnessApp().run_test()` arranca correctamente.
-- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (test de dashboard con latencia) · ✅ seguridad (sin cambios de permisos ni secretos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (verificación con `AgentHarnessApp()` y `handle_command`) · ✅ seguridad (sin cambios de permisos ni secretos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.
+
+## P2.5 TTL de memoria y políticas de retención
+
+- **Objetivo:** la memoria persistente se guarda para siempre sin expiración. Añadir TTL configurable por entrada de memoria y políticas de retención (por ejemplo, borrar recuerdos mayores a N días o limitar número total de entradas).
+- **Diseño elegido:** `MemoryEntry` acepta `ttl_seconds` opcional y método `is_expired()`. `MemoryGate` en `Settings.MEMORY_TTL_SECONDS` como TTL por defecto global. Cada backend (SQLite, vector, files, memory, fanout) implementa: filtrado de entradas expiradas en `recall()` y `get_all()`, método `expire_expired()` para limpieza explícita, y `MemorySaveTool` acepta `ttl_seconds` opcional (usa `MEMORY_TTL_SECONDS` si no se especifica).
+- **Estado:** Completada. Cambios en `app/core/harness/memory/base.py` (MemoryEntry con ttl_seconds e is_expired()), `app/core/config.py` (MEMORY_TTL_SECONDS), `app/core/harness/memory/backends/sqlite.py` (tabla memory_ttl), `vector.py` (columna ttl_seconds), `session_files.py` (ttl= en archivo), `in_memory.py`, `fanout.py` (delegación), `app/tools/memory.py` (parámetro ttl_seconds en MemorySaveTool).
+- **Tests:** `uv run tom test` → **875 passed, 100 % de cobertura** (incluye 16 tests nuevos en tests/core/test_memory_ttl.py). Sin regressiones.
+- **Prueba en TUI:** `N/A` (cambio en backend de memoria, sin superficie TUI directa más allá de `/memory` y `memory_save`/`memory_recall` tools).
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (N/A justificado) · ✅ seguridad (sin cambios de permisos ni secretos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.
 
 ## P1.5 Health checks automáticos en `/doctor`
 
@@ -529,3 +538,22 @@
   - MCP conectado → muestra `- ✅ test_mcp (uvx) conectado.`
   - MCP fallido → muestra `- ❌ test_mcp (uvx) no responde: Conexión rechazada.` y suma un issue crítico.
 - **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (verificación con `AgentHarnessApp()` y `handle_command`) · ✅ seguridad (sin cambios de permisos ni secretos) · ✅ docs (registro en tareas) · ⛔ pendiente de aprobación explícita para commit.
+
+## P2.6 Export/import de configuración del Harness
+
+- **Objetivo:** empaquetar toda la configuración y datos del Harness (permisos, hooks, sesiones, memoria, settings/config) para moverla a otro entorno o hacer backup, más allá del export de transcript.
+- **Diseño elegido:** `app/core/harness/export_import.py` expone `export_harness(source_dir, output_archive)` e `import_harness(input_archive, restore_dir)` usando `.tar.gz`. Exporta el contenido del directorio fuente y excluye basura de proyecto (`.git`, `.venv`, `__pycache__`, `.pytest_cache`, `.mypy_cache`, `htmlcov`, `node_modules`, `.DS_Store`). La importación valida miembros antes de extraer (rechaza rutas absolutas/backslash, traversal, dispositivos/FIFOs y symlinks que apunten fuera del destino) y usa `extractall(..., filter="data")`. No expone superficie TUI.
+- **Estado:** Completada. API disponible en `app/core/harness/export_import.py`.
+- **Tests:** `tests/core/test_export_import.py` (export/import, contenido restaurado, errores de fuente/archivo/tar inválido, path traversal, nombres absolutos/backslash, FIFO, symlinks absolutos/fuera de destino, symlink seguro, exclusión de basura). `uv run pytest tests/core/test_export_import.py -q` → 14 passed. `uv run tom test` → 891 passed, 100.00% cobertura total (con `tests/core/test_permission_auth.py` P2.7 aparcado fuera de `tests/` por decisión del usuario).
+- **Prueba en TUI:** `N/A` (utilidad de configuración/backend, sin superficie TUI directa). Verificación de sustitución: tests de export/import y suite completa en verde con 100% de cobertura.
+- **DoD:** ✅ tests/cobertura · ✅ TUI (N/A justificado) · ✅ seguridad (validación anti path traversal/symlinks, sin secretos en logs; el backup puede incluir `.env` si existe en el directorio fuente) · ✅ docs (registro en tareas) · ✅ commit con aprobación explícita del usuario.
+
+## P2.7 Autenticación y roles de usuario en Permission Gate
+
+- **Objetivo:** el Permission Gate controla herramientas pero no hay concepto de usuarios ni roles, sin aislamiento/auditoría de quién aprobó qué acción.
+- **Diseño elegido:** `app/core/harness/permissions.py` añade `UserRole` (`admin`/`operator`/`viewer`), `PermissionAuditEntry`, auditoría en `PermissionGate` y `PermissionBroker`, e identidad de quien responde en `PermissionRequest.resolved_by/resolved_role` y `PermissionBroker.reply(..., user_id=..., user_role=...)`. `PermissionGate.check()` acepta `user_id`/`user_role` opcionales y mantiene defaults compatibles (`local`/`ADMIN`). Un `viewer` queda denegado en herramientas sensibles (`bash`, `write_file`, `edit_file`) cuando la política es `ASK`; los roles `admin`/`operator` mantienen acceso. Se conservan `deny` y firma literal.
+- **Estado:** Completada. API backwards-compatible disponible en `app/core/harness/permissions.py`; la TUI sigue usando `local`/`admin` por defecto (sin selector de usuario en esta tarea).
+- **Tests:** `tests/core/test_permission_auth.py` con tests de regresión para enumeración de roles, auditoría en allow/deny, control por rol en herramientas sensibles e identidad en `broker.reply`. `uv run pytest tests/core/test_permission_auth.py -q` → 8 passed. Ajuste de aislamiento en `tests/tui/test_app.py::test_reviewer_subagent_asks_for_bash_in_tui` para no depender de `.harness/permissions.json` real. `uv run tom test` → 899 passed, 100.00% cobertura total.
+- **Prueba en TUI:** smoke con `LLM_PROVIDER=fake`, `MEMORY_BACKEND=memory` y `AgentHarnessApp().run_test()`: la app arranca, `/permissions pending` responde y el gate expone `user_role=admin` y `audit_log` inicializado. Sin superficie nueva de selección de usuario/rol (queda fuera del alcance; se propuso como tarea futura).
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (smoke de flujo de permisos; sin selector usuario/rol en alcance) · ✅ seguridad (auditoría con usuario/rol, `deny` prevalece, firma literal, sin secretos) · ✅ docs (registro en tareas) · ✅ commit con aprobación explícita del usuario.
+

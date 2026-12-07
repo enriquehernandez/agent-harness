@@ -31,6 +31,7 @@ class Settings(BaseSettings):
 
     # 🔥 MEMORIA
     MEMORY_BACKEND: str = "sqlite"  # sqlite | files | memory | fanout
+    MEMORY_TTL_SECONDS: int | None = None  # TTL por defecto para entradas de memoria (None = sin expiración)
 
     # 🔥 TIMEOUTS (Nuevos)
     LLM_STREAM_TIMEOUT: float = 300.0

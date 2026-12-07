@@ -3,6 +3,7 @@ import difflib
 import inspect
 import json
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from app.core.config import settings
 from app.core.logger import logger
@@ -17,12 +18,37 @@ class Decision(str, Enum):
     DENY = "deny"
 
 
+class UserRole(str, Enum):
+    """Roles de usuario para el Permission Gate."""
+
+    ADMIN = "admin"
+    OPERATOR = "operator"
+    VIEWER = "viewer"
+
+
+_SENSITIVE_TOOLS = frozenset({"bash", "write_file", "edit_file"})
+
+
 class PermissionReply(str, Enum):
     """Respuestas permitidas a una petición de permiso encolada."""
 
     ONCE = "once"
     ALWAYS = "always"
     REJECT = "reject"
+
+
+@dataclass
+class PermissionAuditEntry:
+    """Registro de auditoría de una decisión de permiso."""
+
+    request_id: str
+    session_id: str
+    tool_name: str
+    signature: str
+    decision: Decision | PermissionReply | str
+    user_id: str = "local"
+    user_role: UserRole = UserRole.ADMIN
+    timestamp: str = ""
 
 
 _REPLY_ALIASES = {
@@ -71,6 +97,8 @@ class PermissionRequest:
     args: dict
     diff_text: str | None
     reply: PermissionReply | None = None
+    resolved_by: str | None = None
+    resolved_role: UserRole | None = None
     event: asyncio.Event = field(
         default_factory=asyncio.Event, repr=False, compare=False)
 
@@ -98,6 +126,7 @@ class PermissionBroker:
         self._rejected_sessions: set[str] = set()
         self.turn_allowed: set[str] = set()
         self._turn_id = 0
+        self.audit_log: list[PermissionAuditEntry] = []
 
     def add_listener(self, listener: Callable[[PermissionRequest],
                                               Awaitable[None] | None]) -> None:
@@ -168,28 +197,59 @@ class PermissionBroker:
         finally:
             self.pending.pop(request.request_id, None)
 
-    def reply(self, request_id: str, answer: str | PermissionReply) -> bool:
+    def _record_audit(self, request: PermissionRequest, reply: PermissionReply,
+                      user_id: str, user_role: UserRole) -> None:
+        entry = PermissionAuditEntry(
+            request_id=request.request_id,
+            session_id=request.session_id,
+            tool_name=request.tool_name,
+            signature=request.signature,
+            decision=reply,
+            user_id=user_id,
+            user_role=user_role,
+            timestamp=datetime.now(timezone.utc).isoformat(),
+        )
+        self.audit_log.append(entry)
+        logger.info(
+            "Permission %s: tool=%s signature=%r session=%s user=%s role=%s request=%s",
+            reply.value, request.tool_name, request.signature,
+            request.session_id, user_id, user_role.value, request.request_id,
+        )
+
+    def reply(self, request_id: str, answer: str | PermissionReply, *,
+              user_id: str = "local",
+              user_role: UserRole = UserRole.ADMIN) -> bool:
         reply = normalize_reply(answer)
         request = self.pending.get(request_id)
         if request is None:
             return False
+
+        request.resolved_by = user_id
+        request.resolved_role = user_role
 
         if reply == PermissionReply.REJECT:
             self._rejected_sessions.add(request.session_id)
             for pending in tuple(self.pending.values()):
                 if pending.session_id == request.session_id:
                     pending.reply = reply
+                    pending.resolved_by = user_id
+                    pending.resolved_role = user_role
                     pending.event.set()
+                    self._record_audit(pending, reply, user_id, user_role)
         else:
             request.reply = reply
             request.event.set()
+            self._record_audit(request, reply, user_id, user_role)
             if reply == PermissionReply.ONCE:
                 self.turn_allowed.add(request.signature)
                 for pending in tuple(self.pending.values()):
                     if (pending is not request
                             and pending.signature == request.signature):
                         pending.reply = PermissionReply.ONCE
+                        pending.resolved_by = user_id
+                        pending.resolved_role = user_role
                         pending.event.set()
+                        self._record_audit(pending, reply, user_id, user_role)
         return True
 
 
@@ -205,6 +265,9 @@ class PermissionGate:
         default_factory=lambda: settings.permissions_file)
     broker: PermissionBroker | None = None
     session_id: str = "main"
+    user_id: str = "local"
+    user_role: UserRole = UserRole.ADMIN
+    audit_log: list[PermissionAuditEntry] = field(default_factory=list)
 
     def __post_init__(self):
         if not self.policies:
@@ -234,6 +297,42 @@ class PermissionGate:
         self.session_allowed.clear()
         self._load_persisted_permissions()
 
+    def set_current_user(self, user_id: str, user_role: UserRole = UserRole.ADMIN) -> None:
+        self.user_id = user_id
+        self.user_role = user_role
+
+    def clear_current_user(self) -> None:
+        self.user_id = "local"
+        self.user_role = UserRole.ADMIN
+
+    def _record_audit(self, *, request_id: str, tool_name: str, signature: str,
+                      decision: Decision | PermissionReply | str,
+                      user_id: str, user_role: UserRole) -> None:
+        entry = PermissionAuditEntry(
+            request_id=request_id,
+            session_id=self.session_id,
+            tool_name=tool_name,
+            signature=signature,
+            decision=decision,
+            user_id=user_id,
+            user_role=user_role,
+            timestamp=datetime.now(timezone.utc).isoformat(),
+        )
+        self.audit_log.append(entry)
+        logger.info(
+            "Permission %s: tool=%s signature=%r session=%s user=%s role=%s request=%s",
+            getattr(decision, "value", str(decision)), tool_name, signature,
+            self.session_id, user_id, user_role.value, request_id,
+        )
+
+    def _role_allows(self, tool_name: str, user_role: UserRole) -> bool:
+        if user_role == UserRole.ADMIN:
+            return True
+        if user_role == UserRole.OPERATOR:
+            return True
+        # VIEWER: solo herramientas no sensibles.
+        return tool_name not in _SENSITIVE_TOOLS
+
     def child(self, allow: Iterable[str] = (), *,
               session_id: str | None = None) -> "PermissionGate":
         """Crea un gate de subagente que comparte aprobaciones, broker y persistencia.
@@ -252,6 +351,9 @@ class PermissionGate:
             persist_file=self.persist_file,
             broker=self.broker,
             session_id=session_id or self.session_id,
+            user_id=self.user_id,
+            user_role=self.user_role,
+            audit_log=self.audit_log,
         )
         for tool in allow:
             child.policies[tool] = Decision.ALLOW
@@ -348,41 +450,68 @@ class PermissionGate:
             diff_text=self._generate_diff(arguments),
         )
 
-    async def check(self, tool_name: str, arguments: dict) -> Decision:
+    async def check(self, tool_name: str, arguments: dict, *,
+                    user_id: str | None = None,
+                    user_role: UserRole | None = None) -> Decision:
         signature = self._get_signature(tool_name, arguments)
         policy = self.policies.get(tool_name, Decision.ASK)
+        uid = user_id or self.user_id
+        role = user_role or self.user_role
+        req_id = f"chk-{uuid.uuid4().hex[:8]}"
 
         # Un `deny` configurado gana siempre, incluso a una firma guardada con
         # `always` en una sesión anterior.
         if policy == Decision.DENY:
+            self._record_audit(request_id=req_id, tool_name=tool_name, signature=signature,
+                               decision=Decision.DENY, user_id=uid, user_role=role)
             return Decision.DENY
+
+        if not self._role_allows(tool_name, role) and policy == Decision.ASK:
+            # Rol insuficiente para herramientas sensibles.
+            self._record_audit(request_id=req_id, tool_name=tool_name, signature=signature,
+                               decision=Decision.DENY, user_id=uid, user_role=role)
+            return Decision.DENY
+
         if policy == Decision.ALLOW or self._is_allowed(signature):
+            self._record_audit(request_id=req_id, tool_name=tool_name, signature=signature,
+                               decision=Decision.ALLOW, user_id=uid, user_role=role)
             return Decision.ALLOW
 
         if self.broker is not None:
             reply = await self._ask_broker(tool_name, signature, arguments)
             if reply == PermissionReply.ALWAYS:
                 if self.policies.get(tool_name, Decision.ASK) == Decision.DENY:
+                    self._record_audit(request_id=req_id, tool_name=tool_name, signature=signature,
+                                       decision=Decision.DENY, user_id=uid, user_role=role)
                     return Decision.DENY
                 self.session_allowed.add(signature)
                 self._save_persisted_permissions()
-            if reply in (PermissionReply.ONCE, PermissionReply.ALWAYS):
-                return Decision.ALLOW
-            return Decision.DENY
+            decision = Decision.ALLOW if reply in (PermissionReply.ONCE, PermissionReply.ALWAYS) else Decision.DENY
+            self._record_audit(request_id=req_id, tool_name=tool_name, signature=signature,
+                               decision=reply, user_id=uid, user_role=role)
+            return decision
 
         # Compatibilidad con llamadores que todavía pasan `ask_user` directo.
         # La TUI ya no usa esta vía: sus peticiones pasan por el broker.
         if not self.ask_user:
+            self._record_audit(request_id=req_id, tool_name=tool_name, signature=signature,
+                               decision=Decision.DENY, user_id=uid, user_role=role)
             return Decision.DENY
 
         diff_text = self._generate_diff(arguments)
         response = await self.ask_user(tool_name, signature, arguments, diff_text)
 
         if response.lower() in ("y", "yes", "s", "si", "sí"):
+            self._record_audit(request_id=req_id, tool_name=tool_name, signature=signature,
+                               decision=Decision.ALLOW, user_id=uid, user_role=role)
             return Decision.ALLOW
         elif response.lower() in ("a", "always", "siempre"):
             self.session_allowed.add(signature)
             self._save_persisted_permissions()
+            self._record_audit(request_id=req_id, tool_name=tool_name, signature=signature,
+                               decision=PermissionReply.ALWAYS, user_id=uid, user_role=role)
             return Decision.ALLOW
 
+        self._record_audit(request_id=req_id, tool_name=tool_name, signature=signature,
+                           decision=Decision.DENY, user_id=uid, user_role=role)
         return Decision.DENY

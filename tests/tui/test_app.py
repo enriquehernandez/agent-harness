@@ -1599,9 +1599,13 @@ async def test_app_on_input_submitted_with_images_and_mode():
 
 
 @pytest.mark.asyncio
-async def test_reviewer_subagent_asks_for_bash_in_tui():
+async def test_reviewer_subagent_asks_for_bash_in_tui(tmp_path, monkeypatch):
     """P0.1 + P0.9: el reviewer encola su petición antes de usar bash."""
     from app.tui.modals.permission import PermissionModal
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "DATA_DIR", tmp_path / ".harness")
+    settings.ensure_dirs()
 
     class LoopWithGate:
         def __init__(self, **kwargs):

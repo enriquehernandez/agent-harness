@@ -19,7 +19,8 @@
 - `app/mcp/`: Cliente para servidores MCP externos.
 - `.agents/skills/`: Skills instaladas (incluye `token-budget-guard`).
 - `.harness/` (`DATA_DIR`, por defecto): Datos persistentes (memoria, sesiones, permisos, logs, cache).
-- `scripts/`: Scripts auxiliares (servidores MCP locales, diagnósticos).
+- `scripts/`: Scripts auxiliares (servidores MCP locales, diagnósticos y `check_golden_set.py`).
+- `evals/`: Golden set JSON de preguntas y respuestas esperadas, con `README.md` de formato y uso.
 
 ## Flujo del Loop (AgentLoop)
 - `AgentLoop.run()` y `AgentLoop.stream()` (`app/core/harness/loop.py`) ejecutan el ciclo ReAct: compactan el contexto, consultan al LLM y ejecutan tools pasando por `PermissionGate`.

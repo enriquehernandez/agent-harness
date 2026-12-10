@@ -60,6 +60,7 @@ asyncio_default_fixture_loop_scope = "function"
 dev = "uv run python -m app.main" # Asumiendo que main.py lanza la TUI
 test = "uv run pytest tests/ --cov=app --cov-report=term-missing --cache-clear --cov-fail-under=100"
 test-integration = "uv run pytest tests/integration/* -v -s"
+eval = "uv run python scripts/check_golden_set.py"
 
 [tool.coverage.report]
 exclude_lines = [

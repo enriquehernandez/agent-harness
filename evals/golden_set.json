@@ -1,0 +1,35 @@
+{
+  "name": "hechos-basicos",
+  "cases": [
+    {
+      "id": "capital-francia",
+      "question": "¿Cuál es la capital de Francia?",
+      "expected": ["París", "Paris"],
+      "require": "any",
+      "description": "Acepta la forma con y sin tilde."
+    },
+    {
+      "id": "creador-python",
+      "question": "¿Quién creó el lenguaje de programación Python?",
+      "expected": "Guido van Rossum"
+    },
+    {
+      "id": "hibernacion",
+      "question": "¿Qué animal es conocido por hibernar durante el invierno?",
+      "expected": "oso",
+      "description": "Respuesta abierta: basta con que aparezca el animal."
+    },
+    {
+      "id": "comando-git",
+      "question": "¿Qué comando de Git se usa para guardar cambios en el historial?",
+      "expected": "git commit",
+      "match": "contains"
+    },
+    {
+      "id": "numero-primo",
+      "question": "¿Es el número 17 un número primo? Responde solo sí o no.",
+      "expected": "sí",
+      "match": "exact"
+    }
+  ]
+}

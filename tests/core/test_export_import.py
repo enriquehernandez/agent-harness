@@ -122,8 +122,8 @@ class TestExportImport:
         assert output_archive.suffix == ".gz", "El archivo debe ser .tar.gz"
         assert output_archive.name.endswith(".tar.gz")
 
-    def test_export_contains_all_expected_files(self, tmp_path):
-        """El archivo exportado debe contener todos los archivos esperados del Harness."""
+    def test_export_contains_only_safe_config_files(self, tmp_path):
+        """El export debe incluir solo configuración, nunca secretos ni datos sensibles."""
         source_dir = _make_fake_harness_dir(tmp_path)
         output_archive = tmp_path / "harness_backup.tar.gz"
 
@@ -132,23 +132,27 @@ class TestExportImport:
         with tarfile.open(output_archive, "r:gz") as tar:
             names = tar.getnames()
 
-        # Verificar archivos clave
+        # Configuración permitida
         assert any("mcp_config.json" in n for n in names)
         assert any("pricing_config.json" in n for n in names)
         assert any("pricing.json" in n for n in names)
-        assert any(".env" in n for n in names)
-        assert any("hooks.json" in n for n in names)
-        assert any("permissions.json" in n for n in names)
-        assert any("pricing_cache.json" in n for n in names)
-        assert any("memory.db" in n for n in names)
-        assert any("vector.db" in n for n in names)
-        assert any("sessions/" in n for n in names)
-        assert any("logs/" in n for n in names)
-        assert any("hooks/" in n for n in names)
-        assert any("token-budget-guard/" in n for n in names)
+        assert any(n.endswith("hooks.json") for n in names)
+        assert any(n.endswith("permissions.json") for n in names)
+        assert any("hooks/audit.py" in n for n in names)
+        assert any("hooks/no_delete.py" in n for n in names)
 
-    def test_import_restores_all_files(self, tmp_path):
-        """import_harness debe restaurar todos los archivos en un directorio destino."""
+        # Nunca secretos o datos sensibles
+        assert not any(n == ".env" or n.endswith("/.env") for n in names)
+        assert not any("memory.db" in n for n in names)
+        assert not any("vector.db" in n for n in names)
+        assert not any("sessions/" in n for n in names)
+        assert not any("logs/" in n for n in names)
+        assert not any("pricing_cache.json" in n for n in names)
+        assert not any("token-budget-guard/" in n for n in names)
+        assert not any("temp_attachments/" in n for n in names)
+
+    def test_import_restores_config_files_only(self, tmp_path):
+        """import_harness restaura la configuración exportada (solo config)."""
         source_dir = _make_fake_harness_dir(tmp_path)
         output_archive = tmp_path / "harness_backup.tar.gz"
         export_harness(source_dir, output_archive)
@@ -156,20 +160,22 @@ class TestExportImport:
         restore_dir = tmp_path / "restored"
         import_harness(output_archive, restore_dir)
 
-        # Verificar archivos clave restaurados
+        # Configuración restaurada
         assert (restore_dir / "mcp_config.json").exists()
         assert (restore_dir / "pricing_config.json").exists()
         assert (restore_dir / "pricing.json").exists()
-        assert (restore_dir / ".env").exists()
         assert (restore_dir / ".harness" / "hooks.json").exists()
         assert (restore_dir / ".harness" / "permissions.json").exists()
-        assert (restore_dir / ".harness" / "pricing_cache.json").exists()
-        assert (restore_dir / ".harness" / "memory.db").exists()
-        assert (restore_dir / ".harness" / "vector.db").exists()
-        assert (restore_dir / ".harness" / "sessions").exists()
-        assert (restore_dir / ".harness" / "logs").exists()
-        assert (restore_dir / ".harness" / "hooks").exists()
-        assert (restore_dir / ".harness" / "token-budget-guard").exists()
+        assert (restore_dir / ".harness" / "hooks" / "audit.py").exists()
+
+        # Nunca secretos/datos sensibles
+        assert not (restore_dir / ".env").exists()
+        assert not (restore_dir / ".harness" / "memory.db").exists()
+        assert not (restore_dir / ".harness" / "vector.db").exists()
+        assert not (restore_dir / ".harness" / "sessions").exists()
+        assert not (restore_dir / ".harness" / "logs").exists()
+        assert not (restore_dir / ".harness" / "pricing_cache.json").exists()
+        assert not (restore_dir / ".harness" / "token-budget-guard").exists()
 
     def test_import_restores_file_contents(self, tmp_path):
         """El contenido de los archivos importados debe coincidir con el original."""
@@ -195,13 +201,9 @@ class TestExportImport:
         restored_pricing = json.loads((restore_dir / "pricing.json").read_text())
         assert restored_pricing == original_pricing
 
-        # Verificar contenido de sesión
-        sessions_dir = restore_dir / ".harness" / "sessions"
-        session_files = list(sessions_dir.glob("*.json"))
-        assert len(session_files) == 1
-        session_data = json.loads(session_files[0].read_text())
-        assert session_data["session_id"] == "test_session_1"
-        assert session_data["message_count"] == 2
+        # No debe haber datos sensibles restaurados
+        assert not (restore_dir / ".env").exists()
+        assert not (restore_dir / ".harness" / "sessions").exists()
 
     def test_export_raises_if_source_missing(self, tmp_path):
         """export_harness debe fallar con claridad si el directorio fuente no existe."""
@@ -331,3 +333,72 @@ class TestExportImport:
         restore = tmp_path / "restored_ok"
         import_harness(archive, restore)
         assert (restore / "dir" / "file.txt").read_bytes() == b"hello"
+
+
+    def test_export_without_harness_dir_exports_only_top_level_config(self, tmp_path):
+        """Si no existe .harness/, solo exporta config de nivel superior."""
+        (tmp_path / "mcp_config.json").write_text('{"mcpServers":{}}')
+        (tmp_path / "pricing.json").write_text('{}')
+        (tmp_path / ".env").write_text("SECRET=1")
+        archive = tmp_path / "out.tar.gz"
+
+        export_harness(tmp_path, archive)
+
+        with tarfile.open(archive, "r:gz") as tar:
+            names = tar.getnames()
+        assert "mcp_config.json" in names
+        assert "pricing.json" in names
+        assert ".env" not in names
+
+    def test_export_skips_sensitive_files_inside_hooks_dir(self, tmp_path):
+        """Nunca exporta secretos aunque aparezcan dentro de un dir permitido."""
+        source = _make_fake_harness_dir(tmp_path)
+        hooks = source / ".harness" / "hooks"
+        (hooks / "secret.pem").write_text("PRIVATE KEY")
+        (hooks / "local.key").write_text("KEY")
+        (hooks / ".env.local").write_text("SECRET=1")
+        (hooks / "__pycache__").mkdir(exist_ok=True)
+        (hooks / "__pycache__" / "x.pyc").write_bytes(b"x")
+        archive = tmp_path / "out.tar.gz"
+
+        export_harness(source, archive)
+
+        with tarfile.open(archive, "r:gz") as tar:
+            names = tar.getnames()
+        assert not any(n.endswith(".pem") for n in names)
+        assert not any(n.endswith(".key") for n in names)
+        assert not any(".env" in n for n in names)
+        assert not any("__pycache__" in n for n in names)
+        assert any("hooks/audit.py" in n for n in names)
+
+    def test_export_handles_allowed_harness_dir_as_file(self, tmp_path, monkeypatch):
+        """Cubre el caso defensivo donde una entrada permitida es archivo."""
+        source = _make_fake_harness_dir(tmp_path)
+        # Reemplaza el directorio hooks por un archivo con nombre permitido.
+        import shutil
+        shutil.rmtree(source / ".harness" / "hooks")
+        (source / ".harness" / "hooks").write_text("not a dir")
+
+        monkeypatch.setattr(
+            "app.core.harness.export_import._ALLOWED_HARNESS_DIRS", {"hooks"})
+        archive = tmp_path / "out.tar.gz"
+        export_harness(source, archive)
+
+        with tarfile.open(archive, "r:gz") as tar:
+            names = tar.getnames()
+        assert any(n.endswith(".harness/hooks") for n in names)
+
+    def test_export_skips_sensitive_top_level_name_defensively(self, tmp_path, monkeypatch):
+        """Defensa en profundidad: allowlist + filtro sensible."""
+        (tmp_path / ".env").write_text("SECRET=1")
+        monkeypatch.setattr(
+            "app.core.harness.export_import._ALLOWED_TOP_LEVEL", {".env", "mcp_config.json"})
+        (tmp_path / "mcp_config.json").write_text("{}")
+        archive = tmp_path / "out.tar.gz"
+
+        export_harness(tmp_path, archive)
+
+        with tarfile.open(archive, "r:gz") as tar:
+            names = tar.getnames()
+        assert ".env" not in names
+        assert "mcp_config.json" in names

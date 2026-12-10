@@ -21,6 +21,7 @@
 - `.harness/` (`DATA_DIR`, por defecto): Datos persistentes (memoria, sesiones, permisos, logs, cache).
 - `scripts/`: Scripts auxiliares (servidores MCP locales, diagnósticos y `check_golden_set.py`).
 - `evals/`: Golden set JSON de preguntas y respuestas esperadas, con `README.md` de formato y uso.
+- `docs/adr/`: Architecture Decision Records numerados (decisiones, contexto, alternativas y consecuencias).
 
 ## Flujo del Loop (AgentLoop)
 - `AgentLoop.run()` y `AgentLoop.stream()` (`app/core/harness/loop.py`) ejecutan el ciclo ReAct: compactan el contexto, consultan al LLM y ejecutan tools pasando por `PermissionGate`.

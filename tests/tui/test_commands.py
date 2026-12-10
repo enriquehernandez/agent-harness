@@ -1560,3 +1560,132 @@ async def test_cmd_permissions_reply_unknown_request(mock_app, ctx):
     await handle_command("/permissions reply req-inexistente once", ctx, {}, None, mock_app)
 
     assert "No hay petición pendiente" in mock_app.write_to_chat.call_args[0][0]
+
+
+@pytest.mark.asyncio
+async def test_cmd_help_lists_config(mock_app, ctx):
+    assert await handle_command("/help", ctx, {}, None, mock_app) is True
+    msg = mock_app.write_to_chat.call_args[0][0]
+    assert "/config export" in msg
+    assert "/config import" in msg
+
+
+@pytest.mark.asyncio
+async def test_cmd_config_usage(mock_app, ctx):
+    assert await handle_command("/config", ctx, {}, None, mock_app) is True
+    msg = mock_app.write_to_chat.call_args[0][0]
+    assert "Uso" in msg
+    assert "export" in msg
+    assert "import" in msg
+
+
+@pytest.mark.asyncio
+async def test_cmd_config_unknown_subcommand(mock_app, ctx):
+    assert await handle_command("/config nope", ctx, {}, None, mock_app) is True
+    msg = mock_app.write_to_chat.call_args[0][0]
+    assert "Subcomando desconocido" in msg
+
+
+@pytest.mark.asyncio
+async def test_cmd_config_export_default_path(mock_app, ctx, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".harness").mkdir()
+    (tmp_path / ".harness" / "note.txt").write_text("hola")
+    fixed = datetime(2026, 12, 10, 9, 8, 7)
+
+    with patch("app.tui.commands.datetime") as mock_dt:
+        mock_dt.now.return_value = fixed
+        mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
+        assert await handle_command("/config export", ctx, {}, None, mock_app) is True
+
+    msg = mock_app.write_to_chat.call_args[0][0]
+    expected = tmp_path / "harness-config-20261210_090807.tar.gz"
+    assert expected.exists()
+    assert str(expected) in msg
+    assert "✅" in msg
+    # no debe volcar contenido sensible al chat
+    assert "hola" not in msg
+
+
+@pytest.mark.asyncio
+async def test_cmd_config_export_custom_path(mock_app, ctx, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "mcp_config.json").write_text('{"mcpServers":{}}')
+    out = tmp_path / "backup.tar.gz"
+
+    assert await handle_command(f"/config export {out}", ctx, {}, None, mock_app) is True
+
+    assert out.exists()
+    msg = mock_app.write_to_chat.call_args[0][0]
+    assert str(out) in msg
+    assert "mcpServers" not in msg
+
+
+@pytest.mark.asyncio
+async def test_cmd_config_export_reports_error(mock_app, ctx, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with patch("app.tui.commands.export_harness", side_effect=OSError("disk full")):
+        assert await handle_command("/config export out.tar.gz", ctx, {}, None, mock_app) is True
+    msg = mock_app.write_to_chat.call_args[0][0]
+    assert "❌" in msg
+    assert "disk full" in msg
+
+
+@pytest.mark.asyncio
+async def test_cmd_config_import_requires_path(mock_app, ctx):
+    assert await handle_command("/config import", ctx, {}, None, mock_app) is True
+    msg = mock_app.write_to_chat.call_args[0][0]
+    assert "Uso" in msg
+    assert "--confirm" in msg
+
+
+@pytest.mark.asyncio
+async def test_cmd_config_import_asks_confirmation(mock_app, ctx, tmp_path):
+    archive = tmp_path / "backup.tar.gz"
+    archive.write_text("fake")
+    with patch("app.tui.commands.import_harness") as mock_import:
+        assert await handle_command(f"/config import {archive}", ctx, {}, None, mock_app) is True
+    mock_import.assert_not_called()
+    msg = mock_app.write_to_chat.call_args[0][0]
+    assert "confirm" in msg.lower()
+    assert "--confirm" in msg
+    assert str(archive) in msg
+
+
+@pytest.mark.asyncio
+async def test_cmd_config_import_confirm_restores(mock_app, ctx, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "mcp_config.json").write_text('{"mcpServers":{"x":{}}}')
+    (source / ".harness").mkdir()
+    (source / ".harness" / "permissions.json").write_text('{"session_allowed":["bash:ls"]}')
+    (source / ".env").write_text("SECRET=1")
+    archive = tmp_path / "backup.tar.gz"
+    from app.core.harness.export_import import export_harness
+    export_harness(source, archive)
+
+    restore = tmp_path / "restore"
+    restore.mkdir()
+    monkeypatch.chdir(restore)
+
+    assert await handle_command(
+        f"/config import --confirm {archive}", ctx, {}, None, mock_app) is True
+
+    msg = mock_app.write_to_chat.call_args[0][0]
+    assert "✅" in msg
+    assert (restore / "mcp_config.json").exists()
+    assert (restore / ".harness" / "permissions.json").exists()
+    assert not (restore / ".env").exists()
+    assert "mcpServers" not in msg
+    assert "SECRET" not in msg
+
+
+@pytest.mark.asyncio
+async def test_cmd_config_import_reports_error(mock_app, ctx, tmp_path):
+    missing = tmp_path / "nope.tar.gz"
+    assert await handle_command(
+        f"/config import --confirm {missing}", ctx, {}, None, mock_app) is True
+    msg = mock_app.write_to_chat.call_args[0][0]
+    assert "❌" in msg
+    assert "no existe" in msg.lower()

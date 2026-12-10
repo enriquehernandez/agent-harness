@@ -1,5 +1,6 @@
 import asyncio
 import json
+from datetime import datetime
 from pathlib import Path
 
 from app.core.config import settings
@@ -11,6 +12,7 @@ from app.core.llm.base import BaseLLM
 from app.core.llm import close_llm, get_llm
 from app.core.pricing import get_pricing
 from app.mcp.client import MCPClient
+from app.core.harness.export_import import export_harness, import_harness
 
 
 # Códigos de respuesta de un solo uso: se inyectan en la siguiente pregunta y
@@ -55,7 +57,7 @@ def mode_message(command: str) -> str:
 AVAILABLE_COMMANDS = [
     "/help", "/shortcuts", "/model", "/provider", "/tools", "/subagents",
     "/skills", "/hooks", "/reload", "/tokens", "/compact", "/verbose", "/clear", "/debug",
-    "/permissions", "/export", "/session", "/memory", "/doctor", "/trace", "/cost", "/quit",
+    "/permissions", "/export", "/config", "/session", "/memory", "/doctor", "/trace", "/cost", "/quit",
     *MODE_INSTRUCTIONS,
 ]
 
@@ -99,8 +101,10 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
             "| `/clear` | Limpia el historial de conversación |\n"
             "| `/debug [on/off/clear]` | Controla el panel de debug |\n"
             "| `/permissions` | Gestiona permisos guardados |\n"
-            "| `/permissions [pending|reply <requestID> <once|always|reject>]` | Lista o responde peticiones pendientes |\n"
+            "| `/permissions [pending/reply <requestID> <once/always/reject>]` | Lista o responde peticiones pendientes |\n"
             "| `/export [formato]` | Exporta la conversación (markdown/json) |\n"
+            "| `/config export [ruta]` | Exporta la configuración del harness a un `.tar.gz` |\n"
+            "| `/config import [--confirm] <ruta>` | Importa una configuración desde un `.tar.gz` |\n"
             "| `/memory [clear/migrate]` | Gestiona la memoria persistente |\n"
             "| `/session [list/load/delete/save/new]` | Gestiona las sesiones guardadas |\n"
             "| `/doctor` | 🩺 Diagnóstico del estado del sistema |\n"
@@ -816,6 +820,64 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
             await app.write_to_chat(f"✅ Exportado a `{file_path}` en formato `{fmt}`.", type="system")
         else:
             await app.write_to_chat(f"```\n{text}\n```", type="agent")
+        return True
+
+    elif cmd == "/config":
+        subcmd = parts[1].lower() if len(parts) > 1 else None
+        if subcmd == "export":
+            if len(parts) > 2:
+                out_path = Path(parts[2]).expanduser()
+            else:
+                stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                out_path = Path.cwd() / f"harness-config-{stamp}.tar.gz"
+            try:
+                created = export_harness(Path.cwd(), out_path)
+                await app.write_to_chat(
+                    f"✅ Configuración exportada a `{created}`.", type="system")
+            except Exception as e:
+                await app.write_to_chat(
+                    f"❌ Error exportando configuración: {e}", type="system")
+            return True
+
+        if subcmd == "import":
+            args = parts[2:]
+            confirm = "--confirm" in args
+            paths = [a for a in args if a != "--confirm"]
+            if len(paths) != 1:
+                await app.write_to_chat(
+                    "Uso: `/config import <ruta.tar.gz>` y luego "
+                    "`/config import --confirm <ruta.tar.gz>` para confirmar.",
+                    type="system")
+                return True
+            archive = Path(paths[0]).expanduser()
+            if not confirm:
+                await app.write_to_chat(
+                    f"⚠️ Importar `{archive}` restaurará archivos en el directorio actual "
+                    f"(`{Path.cwd()}`) y puede sobrescribir configuración existente. "
+                    f"Para continuar, ejecuta: `/config import --confirm {archive}`",
+                    type="system")
+                return True
+            try:
+                restored = import_harness(archive, Path.cwd())
+                await app.write_to_chat(
+                    f"✅ Configuración importada desde `{archive}` en `{restored}`.",
+                    type="system")
+            except Exception as e:
+                await app.write_to_chat(
+                    f"❌ Error importando configuración: {e}", type="system")
+            return True
+
+        if subcmd is None:
+            await app.write_to_chat(
+                "Uso: `/config export [ruta.tar.gz]` | "
+                "`/config import [--confirm] <ruta.tar.gz>`",
+                type="system")
+            return True
+
+        await app.write_to_chat(
+            f"❌ Subcomando desconocido: `{subcmd}`. "
+            "Uso: `/config export [ruta]` | `/config import [--confirm] <ruta>`",
+            type="system")
         return True
 
     elif cmd == "/memory":

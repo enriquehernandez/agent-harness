@@ -574,3 +574,12 @@
 - **Tests:** 10 tests nuevos en `tests/tui/test_commands.py` (help/uso/subcomando inválido/export default+custom+error/import sin ruta/sin confirm/confirm OK+sin secretos/error) y actualización de `tests/core/test_export_import.py` para el contrato config-only (sin `.env`/sesiones/memoria/logs/caché). `uv run tom test` → **956 passed, 100.00% cobertura total**.
 - **Prueba en TUI:** smoke con `AgentHarnessApp().run_test()` (LLM_PROVIDER=fake, MEMORY_BACKEND=memory) en directorio temporal: `/config export` creó backup con `mcp_config.json` y `permissions.json` pero **sin** `.env`; `/config import --confirm` restauró la config y no restauró `.env`.
 - **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI (smoke export/confirm/import con verificación de exclusión de `.env`) · ✅ seguridad (solo config segura, nunca `.env`/datos sensibles; confirmación antes de sobrescribir; sin secretos en chat) · ✅ docs (help/comandos/registro en tareas) · ⛔ commit pendiente de aprobación explícita.
+
+## P2.9 ADRs (Architecture Decision Records)
+
+- **Objetivo:** el `PRODUCT_BLUEPRint` documenta decisiones, pero no hay ADRs formales para decisiones importantes.
+- **Diseño elegido:** se creó `docs/adr/` con índice (`README.md`) y ADRs numerados en formato corto (Estado, Fecha documentada, Contexto, Decisión, Alternativas consideradas, Consecuencias). Se documentaron las tres decisiones pedidas: `0001-cryptography-pin-macos-intel.md` (pin `cryptography==48.0.0` en `scripts/uvx_mcp_wrapper.sh` solo para macOS Intel por falta de wheel en `>=49`), `0002-critic-usa-a2a-reviewer-model.md` (el crítico de auto-reflexión reutiliza `A2A_REVIEWER_MODEL` y cae al modelo por defecto del proveedor), `0003-context-window-separado-de-max-output-tokens.md` (separa ventana de contexto de límite de salida en `OpenAICompatibleProvider`, manteniendo alias legado `max_tokens`).
+- **Estado:** Completada. Referencia añadida en `docs/arquitectura.md`.
+- **Tests:** tarea de documentación; no cambia cobertura de código. `uv run tom test` → **956 passed, 100.00% cobertura total**.
+- **Prueba en TUI:** `N/A` (documentación, sin superficie TUI).
+- **DoD:** ✅ tests/cobertura (100 % real, sin regresión) · ✅ TUI (N/A justificado) · ✅ seguridad (no aplica cambio de código/permisos; solo documentación) · ✅ docs (`docs/adr/`, índice y referencia en arquitectura) · ⛔ commit pendiente de aprobación explícita.

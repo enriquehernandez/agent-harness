@@ -14,10 +14,3 @@ Sin tareas pendientes.
 Sin tareas pendientes.
 
 ## P2 — Calidad, tests y tooling
-
-### P2.9 ADRs (Architecture Decision Records)
-
-- **Objetivo:** el `PRODUCT_BLUEPRint` documenta decisiones, pero no hay ADRs formales para decisiones importantes (por ejemplo, por qué `cryptography==48.0.0`, por qué el crítico usa `A2A_REVIEWER_MODEL`, por qué `context_window` se separó de `max_output_tokens`).
-- **Criterio de aceptación:** existe un directorio `docs/adr/` con documentos numerados que registran decisiones de arquitectura, contexto, alternativas consideradas y consecuencias.
-- **Prueba en TUI prevista:** `N/A` (documentación, sin superficie TUI).
-- **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.

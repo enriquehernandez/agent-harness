@@ -97,12 +97,26 @@ class EditFileTool(BaseTool):
                         success=False, content="",
                         error="Empty 'oldText': no se puede editar el archivo."
                     )
-                if old_text not in content:
+                occurrences = content.count(old_text)
+                if occurrences == 0:
+                    logger.warning(
+                        f"EditFileTool: edición rechazada en '{path}': texto no encontrado")
                     return ToolResult(
                         success=False, content="",
                         error=f"Text to replace not found: {old_text[:20]}..."
                     )
-                content = content.replace(old_text, new_text)
+                if occurrences > 1:
+                    logger.warning(
+                        f"EditFileTool: edición rechazada en '{path}': "
+                        f"{occurrences} ocurrencias ambiguas")
+                    return ToolResult(
+                        success=False, content="",
+                        error=(
+                            f"Text to replace is ambiguous: found {occurrences} "
+                            f"occurrences. Provide a unique 'oldText'."
+                        ),
+                    )
+                content = content.replace(old_text, new_text, 1)
 
             target.write_text(content, encoding="utf-8")
             return ToolResult(

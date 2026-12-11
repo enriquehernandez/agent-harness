@@ -21,15 +21,6 @@
 
 ## P0 — Bloqueantes (seguridad e integridad de datos)
 
-### P0.2 `EditFileTool` reemplaza todas las ocurrencias
-
-- **Objetivo:** garantizar que una edición solo se aplica cuando `old_text` aparece exactamente una vez, evitando corromper archivos con texto repetido.
-- **Evidencia:** `app/tools/filesystem.py`, `EditFileTool.run` usa `content.replace(old_text, new_text)` sin comprobar el número de coincidencias; el contrato habla de una edición concreta pero la semántica es global.
-- **Spec:** `SPEC-0002` (`specs/0002-edit-file-unica-ocurrencia/spec.md`).
-- **Criterio de aceptación:** se exige `content.count(old_text) == 1` (o se usa reemplazo acotado con validación) y se devuelve `ToolResult(success=False)` con un mensaje claro si hay 0 o varias coincidencias; tests para una, cero y varias ocurrencias.
-- **Prueba en TUI prevista:** editar un archivo temporal con texto repetido y verificar que la tool rechaza la edición en vez de reemplazar todo.
-- **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.
-
 ### P0.3 Roles de permisos sin efecto real (`OPERATOR` y `VIEWER`)
 
 - **Objetivo:** que `UserRole` aporte una restricción real o se elimine; hoy `OPERATOR` se comporta igual que `ADMIN` y `VIEWER` solo se limita cuando la política es `ASK`.

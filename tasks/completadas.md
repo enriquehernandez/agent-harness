@@ -2,6 +2,16 @@
 
 > Cada tarea registrada debe cumplir `tasks/DEFINITION_OF_DONE.md`: tests/cobertura, pasos de verificación en TUI documentados en `Prueba en TUI`, seguridad, documentación y puerta de commit. Los pasos de las entradas históricas quedan escritos para poder repetirlos; ejecutarlos o confirmarlos antes de proponer cualquier commit.
 
+## P0.2 Edición de una sola ocurrencia en `EditFileTool`
+
+- **Objetivo:** aplicar una edición solo cuando `oldText` aparece exactamente una vez y rechazar sin escribir cuando hay 0 o varias coincidencias.
+- **Spec:** `SPEC-0002` (`specs/0002-edit-file-unica-ocurrencia/spec.md`), CA-1..CA-5 verificados.
+- **Diseño elegido:** `EditFileTool.run` cuenta `content.count(old_text)`; con 0 devuelve «Text to replace not found» y con más de 1, «Text to replace is ambiguous». Los cambios se acumulan en memoria y solo se escriben si todas las ediciones son válidas (`replace(..., 1)`). El diff de `PermissionGate` aplica el mismo criterio para que la vista previa no prometa un reemplazo que la tool rechazará. Los rechazos se registran con `logger.warning` incluyendo `path` y motivo, sin volcar el contenido.
+- **Estado:** Completada. Cambios en `app/tools/filesystem.py` y `app/core/harness/permissions.py`.
+- **Tests:** `tests/core/test_tools.py` (ocurrencia única, ausente, repetida, atomicidad, solapamiento y distinción de errores) y `tests/core/test_permissions.py::test_permission_gate_diff_edit_ambiguous`. `uv run tom test` → 972 passed, cobertura 100%.
+- **Prueba en TUI:** `N/A` con el proveedor `fake` (no emite *tool calls*). Con un proveedor real: crear `prueba_edit.txt` con `dup\ndup\n` en la raíz del repo; pedir «Usa edit_file en prueba_edit.txt para cambiar `dup` por `único`»; el modal de permiso muestra `⚠️ Text to replace is ambiguous` y, tras aprobar, el chat muestra el error y el archivo sigue con `dup\ndup`. Limpieza: borrar `prueba_edit.txt`.
+- **DoD:** ✅ tests/cobertura · ✅ TUI documentada · ✅ integridad de datos · ✅ documentación · ⛔ pendiente de aprobación explícita para commit.
+
 ## P0.1 Path traversal en `LoadSkillTool`
 
 - **Objetivo:** impedir que `skill_name` escape de `.agents/skills` y permita leer un `SKILL.md` fuera del directorio previsto.

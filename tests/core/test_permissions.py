@@ -214,6 +214,17 @@ def test_permission_gate_diff_edit_not_found(tmp_path):
     assert "not found" in diff
 
 
+def test_permission_gate_diff_edit_ambiguous(tmp_path):
+    """El diff rechaza un `oldText` repetido igual que `EditFileTool`."""
+    test_file = tmp_path / "test.txt"
+    test_file.write_text("dup\ndup\n")
+    gate = PermissionGate()
+    args = {"path": str(test_file), "edits": [
+        {"oldText": "dup", "newText": "único"}]}
+    diff = gate._generate_diff(args)
+    assert "ambiguous" in diff
+
+
 @pytest.mark.asyncio
 async def test_permission_gate_ask_denied_final():
     async def mock_ask_user(tool, signature, args, diff_text):

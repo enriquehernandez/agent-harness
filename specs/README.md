@@ -107,7 +107,7 @@ En el test se referencia el CA (`# CA-1`) o se documenta en `tasks/completadas.m
 | Spec | Título | Estado | Tarea | Plan |
 |---|---|---|---|---|
 | [0001](0001-load-skill-path-traversal/spec.md) | Validar `skill_name` en `LoadSkillTool` | `done` | P0.1 | — |
-| [0002](0002-edit-file-unica-ocurrencia/spec.md) | Edición de una sola ocurrencia en `EditFileTool` | `clarified` | P0.2 | — |
+| [0002](0002-edit-file-unica-ocurrencia/spec.md) | Edición de una sola ocurrencia en `EditFileTool` | `done` | P0.2 | — |
 
 > Los specs nuevos se añaden a esta tabla al crearse. El estado se actualiza al cambiar de fase.
 

@@ -1,7 +1,7 @@
 ---
 id: SPEC-0002
 title: Edición de una sola ocurrencia en EditFileTool
-status: clarified
+status: done
 task: P0.2
 created: 2026-12-11
 updated: 2026-12-11
@@ -105,3 +105,16 @@ Cambia la semántica interna de aplicación: de "replace global" a "replace
 | CA-3 | test de texto repetido | unitario |
 | CA-4 | test de lista con una edición inválida | unitario |
 | CA-5 | assert sobre el mensaje de error | unitario |
+
+## 13. Trazabilidad al cerrar
+
+- [x] **CA-1:** `tests/core/test_tools.py::test_edit_file_applies_edits`.
+- [x] **CA-2:** `tests/core/test_tools.py::test_edit_file_rejects_invalid_input` (caso `no está`).
+- [x] **CA-3:** `tests/core/test_tools.py::test_edit_file_rejects_ambiguous_text`.
+- [x] **CA-4:** `tests/core/test_tools.py::test_edit_file_is_atomic_when_an_edit_fails` y `test_edit_file_rejects_overlapping_edits`.
+- [x] **CA-5:** `tests/core/test_tools.py::test_edit_file_distinguishes_missing_from_ambiguous`.
+- [x] Diff de permisos coherente: `tests/core/test_permissions.py::test_permission_gate_diff_edit_ambiguous`.
+- [x] `tasks/completadas.md` registra la evidencia.
+- [x] Spec actualizado a `done`.
+- [x] Sin cambios de arquitectura ni ADR.
+- [x] `docs/herramientas.md` y el blueprint describen la ocurrencia única.

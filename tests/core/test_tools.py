@@ -31,10 +31,11 @@ async def test_read_file_traversal_protection(tmp_path):
 
 @pytest.mark.asyncio
 async def test_edit_file_applies_edits(tmp_path):
+    """CA-1: cada `oldText` aparece una vez y se aplica en orden."""
     from app.tools.filesystem import EditFileTool
 
     target = tmp_path / "note.txt"
-    target.write_text("uno\ndos\nuno\n", encoding="utf-8")
+    target.write_text("uno\ndos\ntres\n", encoding="utf-8")
     tool = EditFileTool(base_dir=str(tmp_path))
 
     result = await tool.run(path="note.txt", edits=[
@@ -43,7 +44,84 @@ async def test_edit_file_applies_edits(tmp_path):
     ])
 
     assert result.success is True
-    assert target.read_text(encoding="utf-8") == "UNO\nDOS\nUNO\n"
+    assert target.read_text(encoding="utf-8") == "UNO\nDOS\ntres\n"
+
+
+@pytest.mark.asyncio
+async def test_edit_file_rejects_ambiguous_text(tmp_path):
+    """CA-3: un `oldText` repetido rechaza la edición y deja el archivo intacto."""
+    from app.tools.filesystem import EditFileTool
+
+    target = tmp_path / "note.txt"
+    target.write_text("repetido\nrepetido\n", encoding="utf-8")
+    tool = EditFileTool(base_dir=str(tmp_path))
+
+    result = await tool.run(path="note.txt", edits=[
+        {"oldText": "repetido", "newText": "único"},
+    ])
+
+    assert result.success is False
+    assert "ambiguous" in result.error
+    assert target.read_text(encoding="utf-8") == "repetido\nrepetido\n"
+
+
+@pytest.mark.asyncio
+async def test_edit_file_is_atomic_when_an_edit_fails(tmp_path):
+    """CA-4: si una edición de la lista falla, no se escribe ninguna."""
+    from app.tools.filesystem import EditFileTool
+
+    target = tmp_path / "note.txt"
+    target.write_text("alfa\nbeta\n", encoding="utf-8")
+    tool = EditFileTool(base_dir=str(tmp_path))
+
+    result = await tool.run(path="note.txt", edits=[
+        {"oldText": "alfa", "newText": "ALFA"},
+        {"oldText": "no existe", "newText": "X"},
+    ])
+
+    assert result.success is False
+    assert "not found" in result.error
+    assert target.read_text(encoding="utf-8") == "alfa\nbeta\n"
+
+
+@pytest.mark.asyncio
+async def test_edit_file_rejects_overlapping_edits(tmp_path):
+    """CA-4: una edición que vuelve ambiguo el siguiente `oldText` no se aplica."""
+    from app.tools.filesystem import EditFileTool
+
+    target = tmp_path / "note.txt"
+    target.write_text("foo baz", encoding="utf-8")
+    tool = EditFileTool(base_dir=str(tmp_path))
+
+    result = await tool.run(path="note.txt", edits=[
+        {"oldText": "foo", "newText": "foo foo"},
+        {"oldText": "foo", "newText": "x"},
+    ])
+
+    assert result.success is False
+    assert "ambiguous" in result.error
+    assert target.read_text(encoding="utf-8") == "foo baz"
+
+
+@pytest.mark.asyncio
+async def test_edit_file_distinguishes_missing_from_ambiguous(tmp_path):
+    """CA-5: los errores de 'no encontrado' y 'ambiguo' son distintos."""
+    from app.tools.filesystem import EditFileTool
+
+    target = tmp_path / "note.txt"
+    target.write_text("uno\nuno\n", encoding="utf-8")
+    tool = EditFileTool(base_dir=str(tmp_path))
+
+    missing = await tool.run(
+        path="note.txt", edits=[{"oldText": "ausente", "newText": "x"}])
+    ambiguous = await tool.run(
+        path="note.txt", edits=[{"oldText": "uno", "newText": "x"}])
+
+    assert missing.success is False
+    assert ambiguous.success is False
+    assert missing.error != ambiguous.error
+    assert "not found" in missing.error
+    assert "ambiguous" in ambiguous.error
 
 
 @pytest.mark.asyncio

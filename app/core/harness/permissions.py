@@ -420,10 +420,15 @@ class PermissionGate:
                 new_text = edit.get("newText", "")
                 if not old_text:
                     return "⚠️ edit con 'oldText' vacío: no se puede generar el diff."
-                if old_text in new_content:
-                    new_content = new_content.replace(old_text, new_text)
-                else:
+                occurrences = new_content.count(old_text)
+                if occurrences == 0:
                     return f"⚠️ Text to replace not found: {old_text[:20]}..."
+                if occurrences > 1:
+                    return (
+                        f"⚠️ Text to replace is ambiguous: found {occurrences} "
+                        "occurrences. Provide a unique 'oldText'."
+                    )
+                new_content = new_content.replace(old_text, new_text, 1)
 
             return "".join(
                 difflib.unified_diff(

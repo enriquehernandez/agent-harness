@@ -288,6 +288,27 @@ Al arrancar la TUI, el agente descubrirá e integrará automáticamente las herr
 
 Los servidores `uvx` se lanzan con `scripts/uvx_mcp_wrapper.sh`. En macOS Intel ese wrapper fija `cryptography==48.0.0`, la última versión con wheel `universal2`: desde la 49 solo hay wheels `arm64` y `uvx` compilaría la dependencia desde el sdist (~40 s), agotando el handshake y retrasando el arranque más de un minuto. `MCP_CONNECT_TIMEOUT` es de 30 s para absorber la primera instalación de un servidor.
 
+## 📐 Spec-Driven Development (SDD)
+
+> **Siglas:** SDD = Spec-Driven Development · CA = criterio de aceptación · ADR = architecture decision record · TDD = Test-Driven Development.
+
+El proyecto adopta **Spec-Driven Development** en su variante *spec-anchored*: los cambios relevantes empiezan con una especificación versionada en `specs/`, que captura intención, criterios de aceptación y casos borde, y evoluciona junto al código. Los tests son el puente de validación.
+
+- [`specs/README.md`](specs/README.md) — método, niveles (ligero/estándar/completo) e índice de specs.
+- [`specs/CONSTITUTION.md`](specs/CONSTITUTION.md) — principios y quality gates.
+- [`docs/sdd/README.md`](docs/sdd/README.md) — guía operativa corta.
+- [`PRODUCT_BLUEPRINT/04_PROCESO/01_spec_driven_development.md`](PRODUCT_BLUEPRINT/04_PROCESO/01_spec_driven_development.md) — método completo con diagramas y tablas.
+
+| Tipo de cambio | `spec.md` | `plan.md` | `tasks.md` | ADR |
+|---|---|---|---|---|
+| Typo, docs, refactor mecánico | ❌ | ❌ | ❌ | ❌ |
+| Bugfix acotado | Ligero | ❌ | ❌ | ❌ |
+| Feature pequeña | ✅ | En el spec | En el spec | ❌ |
+| Feature media/grande | ✅ | ✅ | ✅ | Si toca arquitectura |
+| Arquitectura / seguridad / datos | ✅ | ✅ | ✅ | ✅ |
+
+La decisión está registrada en [`docs/adr/0004-adoptar-spec-driven-development.md`](docs/adr/0004-adoptar-spec-driven-development.md).
+
 ## 🧪 Testing y Calidad
 
 El proyecto cuenta con una suite de pruebas robusta. Para evitar el consumo de tokens y la dependencia de red, se utiliza un `FakeLLM` inyectable.

@@ -1,5 +1,27 @@
 # Glosario de Términos
 
+## Siglas
+
+| Sigla | Significado |
+|---|---|
+| **A2A** | Agent-to-Agent |
+| **ADR** | Architecture Decision Record |
+| **CA** | Criterio de Aceptación |
+| **CI** | Continuous Integration |
+| **DoD** | Definition of Done |
+| **DoR** | Definition of Ready |
+| **HTTP** | HyperText Transfer Protocol |
+| **KPI** | Key Performance Indicator |
+| **LLM** | Large Language Model |
+| **MCP** | Model Context Protocol |
+| **N/A** | No aplica |
+| **RF** | Requisito Funcional |
+| **RNF** | Requisito No Funcional |
+| **SDD** | Spec-Driven Development |
+| **SPEC** | Identificador de spec (`SPEC-NNNN`) |
+| **TDD** | Test-Driven Development |
+| **TUI** | Terminal User Interface |
+
 - **Agent Harness:** La capa de software que orquesta el ciclo de razonamiento del agente, la ejecución de herramientas, la gestión de memoria, la interfaz de usuario y los subagentes. Es el "esqueleto" del agente.
 - **Agent Loop (ReAct):** El bucle donde el agente razona y Actúa: *Piensa -> Llama a herramienta -> Observa resultado -> Piensa de nuevo -> Responde*. En este proyecto se implementa en `AgentLoop`.
 - **Compaction (Compactación):** Proceso de resumir o descartar mensajes antiguos del historial cuando se acerca al límite de tokens del LLM. Se implementan tres estrategias: `summarize`, `sliding` y `none`.

@@ -14,3 +14,8 @@
 **Problema:** Crear herramientas locales es útil, pero limita al agente al filesystem local.
 **Solución:** Implementación de `MCPClient` usando transporte `stdio`. El Harness descubre las herramientas en tiempo de ejecución mediante `session.list_tools()` y las adapta a `BaseTool` usando un patrón **Proxy**.
 **Beneficio:** El agente puede usar herramientas escritas en otros lenguajes (Node.js, Go) o conectarse a APIs externas complejas (ej. GitHub, bases de datos) de forma estandarizada.
+
+## 4. Spec-Driven Development (proceso)
+**Problema:** la intención de un cambio se pierde entre la conversación, la tarea y el código, sobre todo cuando implementa un agente de IA.
+**Solución:** cada cambio relevante empieza con una spec versionada en `specs/` (spec-anchored), con criterios de aceptación verificables y trazabilidad a tests. El proceso se dimensiona en tres niveles para no convertirse en burocracia.
+**Beneficio:** menos ambigüedad y retrabajo, validación ligada a la intención y una fuente de verdad compartida entre humanos y agentes. El método completo está en [`04_PROCESO/01_spec_driven_development.md`](../04_PROCESO/01_spec_driven_development.md).

@@ -4,6 +4,23 @@
 
 Antes de dar una tarea por terminada, el agente DEBE verificar:
 
+## Siglas
+
+| Sigla | Significado |
+|---|---|
+| **SDD** | Spec-Driven Development |
+| **CA** | Criterio de Aceptación |
+| **DoD** | Definition of Done |
+| **TUI** | Terminal User Interface |
+| **MCP** | Model Context Protocol |
+
+## 0. Validación de la especificación (SDD)
+- [ ] El nivel SDD está decidido (ligero / estándar / completo) según `specs/README.md`.
+- [ ] Si aplica, `specs/NNNN-slug/spec.md` existe y está en `clarified` o `planned` antes de implementar.
+- [ ] La tarea de `tasks/pendientes.md` enlaza el spec (`Spec: SPEC-NNNN`) o justifica que es nivel ligero.
+- [ ] Todos los `CA-n` tienen evidencia (test o prueba de TUI) y está registrada en `tasks/completadas.md`.
+- [ ] El spec se actualizó si cambió el alcance y pasó a `done`.
+
 ## 1. Validación Automática
 - [ ] `uv run tom test` pasa sin errores. El script `test` de `pyproject.toml` incluye `--cov-fail-under=100`, así que el comando falla si la cobertura baja del 100%; CI lo ejecuta y además sube `coverage.xml` a Codecov.
 - [ ] `uv run tom test-integration` pasa (verifica que los servidores MCP respondan).

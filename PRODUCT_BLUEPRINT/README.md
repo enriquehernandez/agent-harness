@@ -28,3 +28,5 @@ A diferencia de otros proyectos, este Harness no está atado a un solo LLM ni a 
 4. **Seguridad y Auditoría**
    - [Estrategia de Testing con Textual](03_SECURITY_AND_AUDIT/01_testing_y_mocks.md)
    - [Seguridad en A2A](03_SECURITY_AND_AUDIT/02_a2a_security.md)
+5. **Proceso**
+   - [Spec-Driven Development (SDD)](04_PROCESO/01_spec_driven_development.md)

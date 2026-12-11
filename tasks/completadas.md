@@ -2,6 +2,15 @@
 
 > Cada tarea registrada debe cumplir `tasks/DEFINITION_OF_DONE.md`: tests/cobertura, pasos de verificación en TUI documentados en `Prueba en TUI`, seguridad, documentación y puerta de commit. Los pasos de las entradas históricas quedan escritos para poder repetirlos; ejecutarlos o confirmarlos antes de proponer cualquier commit.
 
+## P2.21 Adopción inicial de Spec-Driven Development (SDD)
+
+- **Objetivo:** incorporar SDD al proyecto (modelo *spec-anchored*, dimensionado por niveles) para que todo cambio relevante parta de una especificación viva y verificable.
+- **Diseño elegido:** se creó `specs/` con `README.md`, `CONSTITUTION.md` y plantillas (`spec.md`, `plan.md`, `tasks.md`); `docs/sdd/README.md` como guía operativa; el ADR `0004-adoptar-spec-driven-development.md`; y documentación detallada en `PRODUCT_BLUEPRINT/04_PROCESO/01_spec_driven_development.md` (tablas, diagramas Mermaid, estados, right-sizing, trazabilidad y estado de adopción). Se añadió la **Definition of Ready** y se amplió el DoD con trazabilidad `CA ↔ test ↔ TUI`. `AGENTS.md` exige ahora spec antes de cambios de comportamiento. Los pilotos `SPEC-0001` (P0.1) y `SPEC-0002` (P0.2) sirven de ejemplo.
+- **Estado:** Completada. Solo documentación y estructura; sin cambios en código de producción.
+- **Tests:** N/A (solo documentación; no se modificó código ni tests).
+- **Prueba en TUI:** N/A (solo documentación).
+- **DoD:** ✅ documentación · N/A tests (sin cambios de código) · N/A TUI · ✅ seguridad (sin secretos) · ⛔ pendiente de aprobación explícita para commit.
+
 ## P2.1 Sanear la suite de tests (seguimiento)
 
 - **Objetivo:** dar aserción observable a los smoke tests cuyo contrato era solo “no lanza excepción”, para que la suite no tenga tests vacíos de sentido.

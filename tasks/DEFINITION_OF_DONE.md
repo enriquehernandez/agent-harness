@@ -3,6 +3,34 @@
 > Una tarea solo se mueve a `tasks/completadas.md` y solo puede proponerse para commit cuando **todos** los puntos están en ✅. Si algo no aplica, se escribe `N/A` con el motivo; nunca se omite.
 > Este archivo es la fuente de verdad. `checks/tests.md` es la lista operativa de comandos y `tasks/completadas.md` debe dejar constancia de la verificación hecha.
 
+## Siglas
+
+| Sigla | Significado |
+|---|---|
+| **DoD** | Definition of Done (definición de terminada) |
+| **DoR** | Definition of Ready (definición de preparada) |
+| **SDD** | Spec-Driven Development |
+| **CA** | Criterio de Aceptación |
+| **TDD** | Test-Driven Development |
+| **TUI** | Terminal User Interface |
+| **MCP** | Model Context Protocol |
+| **A2A** | Agent-to-Agent |
+| **HTTP** | HyperText Transfer Protocol |
+| **N/A** | No aplica |
+
+## 0. Definition of Ready (DoR)
+
+Antes de mover una tarea a `tasks/actual.md`:
+
+- [ ] Nivel SDD decidido (ligero / estándar / completo) según `specs/README.md`.
+- [ ] Si aplica, existe `specs/NNNN-slug/spec.md` y está en `clarified` (o `planned` si es nivel medio/alto).
+- [ ] Objetivo y **fuera de alcance** escritos.
+- [ ] Criterios de aceptación verificables (cada `CA-n` mapeable a un test o a una prueba de TUI).
+- [ ] Casos borde identificados.
+- [ ] Contratos/interfaces afectados listados.
+- [ ] Dudas resueltas (sección *Clarify* del spec).
+- [ ] La tarea de `tasks/pendientes.md` enlaza el spec (`Spec: SPEC-NNNN`) o justifica que es nivel ligero.
+
 ## 1. Código y tests
 
 - [ ] Test escrito **antes** del código si es una feature nueva o un cambio de comportamiento (TDD).
@@ -37,6 +65,7 @@ Toda entrada de `tasks/completadas.md` incluye un campo `**Prueba en TUI:**` con
 ## 4. Documentación y trazabilidad
 
 - [ ] `tasks/completadas.md` registra: objetivo, decisión de diseño si la hubo, estado, tests y `Prueba en TUI`.
+- [ ] Si la tarea tiene spec: todos los `CA-n` están verificados, la evidencia está registrada en `tasks/completadas.md`, el spec se actualizó si cambió el alcance y pasó a `done`.
 - [ ] Si se añade un componente, se actualiza `PRODUCT_BLUEPRINT` (y `README.md`/`docs/` cuando cambie el uso).
 - [ ] La documentación de producto (`README.md`, `docs/`, `PRODUCT_BLUEPRINT/`, skills y `checks/`) describe **comportamiento**: no menciona IDs de tareas (`P0.x`, …) ni números de línea de código. Esas referencias solo viven en `tasks/`, y allí se usan rutas y símbolos en lugar de líneas.
 - [ ] `tasks/actual.md` y `tasks/pendientes.md` están sincronizados (la tarea sale de "en curso" y entra en "completadas").
@@ -61,7 +90,8 @@ La plantilla se cumple **desde el principio**: una tarea pendiente ya debe decir
 ```markdown
 ### P0.N <Título>
 - **Objetivo:** qué problema resuelve.
-- **Criterio de aceptación:** condición observable de éxito.
+- **Spec:** `SPEC-NNNN` en `specs/NNNN-slug/spec.md` (o `N/A` justificado si es nivel ligero).
+- **Criterio de aceptación:** condición observable de éxito (alineada con los `CA-n` del spec).
 - **Prueba en TUI prevista:** pasos que se ejecutarán al terminar (o `N/A` justificado).
 - **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.
 ```
@@ -71,6 +101,7 @@ La plantilla se cumple **desde el principio**: una tarea pendiente ya debe decir
 ```markdown
 ## P0.N <Título>
 - **Objetivo:** copiado de `tasks/pendientes.md`.
+- **Spec:** `SPEC-NNNN` y estado del spec (`clarified`/`planned`).
 - **Estado:** En curso. Qué se está haciendo.
 - **Avance:** [x] test de regresión escrito · [ ] código · [ ] verificación TUI.
 - **Pruebas ejecutadas:** comandos y resultado real.
@@ -85,6 +116,7 @@ La plantilla se cumple **desde el principio**: una tarea pendiente ya debe decir
 ## P0.N <Título>
 
 - **Objetivo:** qué problema resuelve.
+- **Spec:** `SPEC-NNNN` y evidencias de los `CA-n` (o `N/A` justificado).
 - **Diseño elegido:** decisiones relevantes (si aplica).
 - **Estado:** Completada. Dónde vive el cambio.
 - **Tests:** `tests/...::test_...` y resultado de `uv run tom test`.

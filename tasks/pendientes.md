@@ -203,3 +203,13 @@
 - **Criterio de aceptación:** existe un test/script que valida front-matter, secciones mínimas, estado y enlace con `tasks/pendientes.md`; `uv run tom spec-check` (o equivalente) puede correr en CI; la skill `spec-driven-development` existe, está documentada y carga con `@spec-driven-development`; `/spec` crea un spec válido si se decide implementarlo.
 - **Prueba en TUI prevista:** `@spec-driven-development` carga las instrucciones y `/spec` (si se implementa) genera un `spec.md` con las secciones obligatorias.
 - **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.
+
+### P2.23 Ayuda por comando en la TUI (`/help <comando>`)
+
+- **Objetivo:** convertir `/help` en un índice breve y añadir fichas por comando y por tema (sintaxis, opciones, efectos, ejemplo y advertencias); en particular, explicar las estrategias de `/compact`.
+- **Evidencia:** `app/tui/commands.py` concentra toda la ayuda en un string único; `/compact [estrategia]` solo nombra `sliding/summarize/none` sin explicar qué conserva cada una ni que el cambio es temporal; no hay ayuda por comando ni test que impida que un comando o tema nuevo quede sin ficha.
+- **Spec:** pendiente de crear (nivel estándar).
+- **Diseño acordado:** índice y fichas en un módulo dedicado `app/tui/help.py` (constantes, sin IO); `handle_command` solo enruta. `/help` muestra una línea por comando y la pista `Usa /help <comando> para el detalle`.
+- **Criterio de aceptación:** `/help` muestra el índice breve con todos los comandos y la pista de detalle; `/help compact` explica `summarize` (resumen con LLM, conserva `system` + últimos 4 y el safe split no corta pares `assistant`/`tool`), `sliding` (conserva `system` + últimos 6) y `none`, además de que la estrategia se restaura en `finally` y de su relación con `/verbose`; existen fichas para todos los comandos de `AVAILABLE_COMMANDS` y para los temas `skills`, `pricing`, `modes` y `shortcuts`, con un test que falla si falta alguna; `/help <desconocido>` responde con error claro y sugiere `/help`; la ayuda no vive incrustada en `handle_command`.
+- **Prueba en TUI prevista:** `/help` muestra el índice; `/help compact` muestra las tres estrategias y sus diferencias; `/help skills`, `/help pricing`, `/help modes` y `/help shortcuts` muestran su tema; `/help inventado` devuelve error.
+- **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.

@@ -2,6 +2,16 @@
 
 > Cada tarea registrada debe cumplir `tasks/DEFINITION_OF_DONE.md`: tests/cobertura, pasos de verificación en TUI documentados en `Prueba en TUI`, seguridad, documentación y puerta de commit. Los pasos de las entradas históricas quedan escritos para poder repetirlos; ejecutarlos o confirmarlos antes de proponer cualquier commit.
 
+## P0.1 Path traversal en `LoadSkillTool`
+
+- **Objetivo:** impedir que `skill_name` escape de `.agents/skills` y permita leer un `SKILL.md` fuera del directorio previsto.
+- **Spec:** `SPEC-0001` (`specs/0001-load-skill-path-traversal/spec.md`), CA-1..CA-4 verificados.
+- **Diseño elegido:** validación del nombre con `_SKILL_NAME_RE` (`^[A-Za-z0-9_-]+$`) y comprobación de contención con `Path.resolve().relative_to(skills_dir.resolve())`. Los rechazos devuelven `ToolResult(success=False)` y se registran con `logger.warning` sin volcar el nombre ni la ruta.
+- **Estado:** Completada. Cambio en `app/tools/skills.py`.
+- **Tests:** `tests/core/test_tools.py` (CA-1..CA-4, traversal y symlink) y `tests/tui/test_app.py::test_app_expand_skills_rejects_symlink_escape`. `uv run tom test` → 967 passed, cobertura 100%.
+- **Prueba en TUI:** crear un symlink `enlace` dentro de `.agents/skills` que apunte a un directorio temporal con un `SKILL.md` fuera del sandbox; arrancar `uv run tom dev`; escribir `@enlace` y pulsar Enter. Resultado esperado: el chat muestra ``❌ No se pudo cargar la skill `enlace`: Acceso denegado: la skill está fuera del directorio permitido.`` y no aparece el contenido externo. Limpieza: borrar el symlink y el directorio temporal. Verificado también de forma automatizada con `tests/tui/test_app.py::test_app_expand_skills_rejects_symlink_escape`.
+- **DoD:** ✅ tests/cobertura · ✅ TUI · ✅ seguridad · ✅ documentación · ⛔ pendiente de aprobación explícita para commit.
+
 ## P2.21 Adopción inicial de Spec-Driven Development (SDD)
 
 - **Objetivo:** incorporar SDD al proyecto (modelo *spec-anchored*, dimensionado por niveles) para que todo cambio relevante parta de una especificación viva y verificable.

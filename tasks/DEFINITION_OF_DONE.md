@@ -52,6 +52,7 @@ Toda entrada de `tasks/completadas.md` incluye un campo `**Prueba en TUI:**` con
 - [ ] Si afecta a provider, modelo o costes: `/provider`, `/model`, `/cost` y `/trace` devuelven valores coherentes.
 - [ ] Si es documentación o código sin superficie visible: poner `N/A (solo backend/documentación)` y el comando de sustitución que se ejecutó.
 - [ ] La prueba se hace **antes** de marcar la tarea como completada, y se anota tal cual se hizo (no una descripción ideal).
+- [ ] La respuesta de cierre incluye una sección **"Cómo probarlo en la TUI"** con comando, pasos, resultado esperado y limpieza cuando el cambio tenga superficie visible; si no aplica, `N/A` justificado.
 
 ## 3. Seguridad y reglas del proyecto
 

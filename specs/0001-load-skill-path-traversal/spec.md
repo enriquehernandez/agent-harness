@@ -1,7 +1,7 @@
 ---
 id: SPEC-0001
 title: Validar skill_name en LoadSkillTool
-status: clarified
+status: done
 task: P0.1
 created: 2026-12-11
 updated: 2026-12-11
@@ -109,3 +109,14 @@ rechazos. No se toca `BaseTool`.
 | CA-2 | test con `../../etc` | unitario |
 | CA-3 | test con ruta absoluta y con `/` | unitario |
 | CA-4 | test de nombre válido inexistente | unitario |
+
+## 13. Trazabilidad al cerrar
+
+- [x] **CA-1:** `tests/core/test_tools.py::test_load_skill_tool_success`.
+- [x] **CA-2:** `tests/core/test_tools.py::test_load_skill_rejects_path_traversal` y `test_load_skill_rejects_symlink_escape`; prueba TUI en `tests/tui/test_app.py::test_app_expand_skills_rejects_symlink_escape`.
+- [x] **CA-3:** `tests/core/test_tools.py::test_load_skill_rejects_invalid_names`.
+- [x] **CA-4:** `tests/core/test_tools.py::test_load_skill_tool_not_found_lists_available`.
+- [x] `tasks/completadas.md` registra la evidencia.
+- [x] Spec actualizado a `done`.
+- [x] Sin cambios de arquitectura ni ADR.
+- [x] `docs/herramientas.md` describe la validación del nombre y de la ruta.

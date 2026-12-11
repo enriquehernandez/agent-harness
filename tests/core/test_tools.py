@@ -306,6 +306,81 @@ async def test_load_skill_tool_success(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_load_skill_tool_not_found_lists_available(tmp_path):
+    """CA-4: un nombre válido inexistente devuelve la lista de skills."""
+    skills_dir = tmp_path / ".agents" / "skills"
+    (skills_dir / "existente").mkdir(parents=True)
+    (skills_dir / "existente" / "SKILL.md").write_text("# Existente")
+
+    tool = LoadSkillTool()
+    tool.skills_dir = skills_dir
+
+    result = await tool.run("otra_skill")
+
+    assert result.success is False
+    assert "otra_skill" in result.error
+    assert "existente" in result.error
+
+
+@pytest.mark.asyncio
+async def test_load_skill_rejects_path_traversal(tmp_path):
+    """CA-2: un nombre con '..' no lee fuera del directorio de skills."""
+    skills_dir = tmp_path / ".agents" / "skills"
+    skills_dir.mkdir(parents=True)
+    outside = tmp_path / ".agents" / "fuera"
+    outside.mkdir()
+    (outside / "SKILL.md").write_text("CONTENIDO FUERA DE SKILLS")
+
+    tool = LoadSkillTool()
+    tool.skills_dir = skills_dir
+
+    result = await tool.run("../fuera")
+
+    assert result.success is False
+    assert "no válido" in result.error
+    assert "CONTENIDO FUERA DE SKILLS" not in result.content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "invalid_name",
+    ["/etc/passwd", "foo/bar", "foo\\bar", "", "   ", "~", "a:b"],
+)
+async def test_load_skill_rejects_invalid_names(tmp_path, invalid_name):
+    """CA-3: rutas absolutas, separadores y nombres vacíos se rechazan."""
+    tool = LoadSkillTool()
+    tool.skills_dir = tmp_path / ".agents" / "skills"
+
+    result = await tool.run(invalid_name)
+
+    assert result.success is False
+    assert "no válido" in result.error
+
+
+@pytest.mark.asyncio
+async def test_load_skill_rejects_symlink_escape(tmp_path):
+    """CA-2: un enlace simbólico dentro de skills no puede escapar del directorio."""
+    skills_dir = tmp_path / ".agents" / "skills"
+    skills_dir.mkdir(parents=True)
+    outside = tmp_path / "fuera"
+    outside.mkdir()
+    (outside / "SKILL.md").write_text("CONTENIDO FUERA DE SKILLS")
+    link = skills_dir / "enlace"
+    try:
+        link.symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("El sistema no soporta enlaces simbólicos")
+
+    tool = LoadSkillTool()
+    tool.skills_dir = skills_dir
+
+    result = await tool.run("enlace")
+
+    assert result.success is False
+    assert "CONTENIDO FUERA DE SKILLS" not in result.content
+
+
+@pytest.mark.asyncio
 async def test_skill_tool_discover_no_dir():
     """Cubre skills.py línea 28: return [] si no existe el dir."""
     from app.tools.skills import LoadSkillTool

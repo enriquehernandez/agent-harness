@@ -28,6 +28,11 @@ Eres un ingeniero de software senior trabajando en el **Agent Harness** (Python 
 - **Al cerrar:** verifica cada criterio de aceptación (`CA-n`) con un test o una prueba de TUI y registra la evidencia en `tasks/completadas.md`. Un CA sin evidencia bloquea el cierre.
 - **Specs vivos:** si cambia el alcance, actualiza la spec en el mismo cambio. La spec es fuente de verdad, no documentación decorativa.
 
+## 🧪 Prueba en TUI al cerrar
+- Al terminar cada tarea, si el cambio se puede probar desde la TUI, incluye una sección **"Cómo probarlo en la TUI"** con: comando de arranque, pasos exactos, resultado esperado y limpieza.
+- Si no se puede probar desde la TUI, dilo explícitamente (`N/A`) y justifica por qué.
+- La sección debe permitir al usuario reproducir la prueba sin adivinar entradas ni rutas.
+
 ## 🏃‍♂️ Estilo de Trabajo
 - **Antes de codificar:** Planifica el cambio y, si aplica, escribe/actualiza la spec (SDD). Escribe el test primero (TDD) si es una nueva feature.
 - **Al terminar:** Corre `uv run tom test`. Si la cobertura no es 100%, no has terminado.

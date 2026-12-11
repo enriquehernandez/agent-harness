@@ -21,15 +21,6 @@
 
 ## P0 — Bloqueantes (seguridad e integridad de datos)
 
-### P0.1 Path traversal en `LoadSkillTool`
-
-- **Objetivo:** impedir que `skill_name` escape del directorio `.agents/skills` y permita leer `SKILL.md` (o rutas arbitrarias) fuera de él.
-- **Evidencia:** `app/tools/skills.py`, `LoadSkillTool.run` construye `self.skills_dir / skill_name / "SKILL.md"` sin validar `skill_name`; un valor con `..` o una ruta absoluta sale del sandbox de skills.
-- **Spec:** `SPEC-0001` (`specs/0001-load-skill-path-traversal/spec.md`).
-- **Criterio de aceptación:** `skill_name` se valida con un patrón equivalente a `^[A-Za-z0-9_-]+$` (mismo enfoque que `_validate_session_id` en `app/core/harness/session.py`) y, además, la ruta resuelta se comprueba dentro de `skills_dir`; se añaden tests de regresión para `..`, ruta absoluta y nombre válido.
-- **Prueba en TUI prevista:** pedir `load_skill` con un nombre inválido en `LLM_PROVIDER=fake` y comprobar que devuelve error sin leer fuera de `.agents/skills`.
-- **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.
-
 ### P0.2 `EditFileTool` reemplaza todas las ocurrencias
 
 - **Objetivo:** garantizar que una edición solo se aplica cuando `old_text` aparece exactamente una vez, evitando corromper archivos con texto repetido.

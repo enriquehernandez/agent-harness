@@ -282,7 +282,7 @@ El primer piloto es [`0001-load-skill-path-traversal`](../../specs/0001-load-ski
 | CA | Nombre válido carga; `..`, ruta absoluta y separadores se rechazan |
 | Nivel | Bugfix de seguridad → spec ligera |
 | Validación | Tests unitarios de CA-1..CA-4 |
-| Estado | `clarified` (pendiente de implementar) |
+| Estado | `done` (implementado y verificado) |
 
 El segundo piloto es [`0002-edit-file-unica-ocurrencia`](../../specs/0002-edit-file-unica-ocurrencia/spec.md) (**P0.2**), que fija la semántica de edición atómica y única.
 

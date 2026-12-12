@@ -7,6 +7,7 @@ from app.core.config import settings
 from app.core.logger import logger
 from app.core.harness.context import ContextManager
 from app.core.harness.hooks import hook_manager
+from app.core.harness.permissions import UserRole
 from app.core.llm.registry import list_providers
 from app.core.llm.base import BaseLLM
 from app.core.llm import close_llm, get_llm
@@ -51,6 +52,26 @@ def mode_message(command: str) -> str:
         f"{MODE_INSTRUCTIONS[command]}\n\n"
         "Estas instrucciones son de estilo para esta pregunta: no cambian las "
         "reglas de AGENTS.md ni los permisos."
+    )
+
+
+def _role_summary(gate) -> str:
+    """Rol actual y matriz de permisos para `/permissions`."""
+    role = getattr(gate, "user_role", None)
+    current = role.value.upper() if isinstance(role, UserRole) else "DESCONOCIDO"
+    return (
+        "### 👤 Rol de permisos\n\n"
+        f"**Rol actual:** `{current}`\n\n"
+        "**Matriz por rol:**\n\n"
+        "| Grupo | ADMIN | OPERATOR | VIEWER |\n"
+        "| :--- | :--- | :--- | :--- |\n"
+        "| Lectura | ALLOW | ALLOW | ALLOW |\n"
+        "| Sensibles (`bash`, `write_file`, `edit_file`) | ALLOW | ASK | DENY |\n"
+        "| Resto / MCP / desconocidas | ALLOW | ALLOW | DENY |\n\n"
+        "*El rol fija el techo. Una política `ASK` puede pedir aprobación aunque "
+        "el techo sea `ALLOW`.*\n\n"
+        "*`/permissions role <admin|operator|viewer>` cambia el rol local; "
+        "no es autenticación.*"
     )
 
 
@@ -100,7 +121,8 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
             "| `/verbose [on/off]` | Muestra/oculta los detalles de la compactación |\n"
             "| `/clear` | Limpia el historial de conversación |\n"
             "| `/debug [on/off/clear]` | Controla el panel de debug |\n"
-            "| `/permissions` | Gestiona permisos guardados |\n"
+            "| `/permissions` | Muestra el rol actual, la matriz y los permisos guardados |\n"
+            "| `/permissions role [admin/operator/viewer]` | Consulta o cambia el rol local (no es autenticación) |\n"
             "| `/permissions [pending/reply <requestID> <once/always/reject>]` | Lista o responde peticiones pendientes |\n"
             "| `/export [formato]` | Exporta la conversación (markdown/json) |\n"
             "| `/config export [ruta]` | Exporta la configuración del harness a un `.tar.gz` |\n"
@@ -735,6 +757,34 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
     elif cmd == "/permissions":
         subcmd = parts[1].lower() if len(parts) > 1 else None
 
+        if subcmd == "role":
+            gate = getattr(app, "gate", None)
+            if gate is None:
+                await app.write_to_chat(
+                    "❌ El Permission Gate no está inicializado.", type="system")
+                return True
+
+            if len(parts) > 2:
+                value = parts[2].lower()
+                try:
+                    role = UserRole(value)
+                except ValueError:
+                    await app.write_to_chat(
+                        "❌ Rol no válido. Usa `admin`, `operator` o `viewer`.",
+                        type="system",
+                    )
+                    return True
+                gate.set_current_user(getattr(gate, "user_id", "local"), role)
+                await app.write_to_chat(
+                    f"✅ Rol local cambiado a `{role.value.upper()}`. "
+                    "Es un cambio de sesión, no autenticación.",
+                    type="system",
+                )
+                return True
+
+            await app.write_to_chat(_role_summary(gate), type="agent")
+            return True
+
         if subcmd == "pending":
             broker = getattr(app, "permission_broker", None)
             if broker is None:
@@ -785,10 +835,13 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
             )
             return True
 
+        role_text = _role_summary(getattr(app, "gate", None))
         perm_file = settings.permissions_file
         if not perm_file.exists():
             await app.write_to_chat(
-                f"No hay permisos guardados en `{perm_file}`.", type="system")
+                f"{role_text}\n\nNo hay permisos guardados en `{perm_file}`.",
+                type="system",
+            )
             return True
 
         data = json.loads(perm_file.read_text())
@@ -797,10 +850,13 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
             allowed = list(allowed.keys()) if isinstance(allowed, dict) else []
 
         if not allowed:
-            await app.write_to_chat("No hay herramientas con 'Permitir siempre'.", type="system")
+            await app.write_to_chat(
+                f"{role_text}\n\nNo hay herramientas con 'Permitir siempre'.",
+                type="system",
+            )
             return True
 
-        txt = "### 🔐 Permisos Permanentes\n\n"
+        txt = f"{role_text}\n\n### 🔐 Permisos Permanentes\n\n"
         for tool in allowed:
             txt += f"- `{tool}`\n"
         txt += f"\n*Para borrarlos, elimina el archivo `{settings.permissions_file}`.*"

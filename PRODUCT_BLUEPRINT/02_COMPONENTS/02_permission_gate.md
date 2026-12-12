@@ -19,3 +19,32 @@ Darle acceso a `bash` a un LLM es peligroso. El `PermissionGate` es la capa de s
 5. **Gates para subagentes**: `child(allow=..., session_id=...)` crea un gate que comparte el broker, `session_allowed` y `persist_file` con el padre, copia las `policies` y admite marcar tools concretas como `Decision.ALLOW`. **Ningún subagente usa ese argumento**: `DelegateTool`, los hooks `agent` y las estrategias A2A derivan gates con su propia sesión (`delegate:<nombre>`, `hook:agent`, `a2a:<agente>`), de modo que `bash`/`write_file` siguen en `ASK` salvo aprobación explícita. Una aprobación en cualquier subagente vale también para el padre y sus hermanos; un `reject` cierra solo las peticiones pendientes de esa sesión.
 6. **Inyección de Errores**: Si el usuario deniega (`reject`/`n`), el Harness inyecta un mensaje `ToolMessage` diciendo: "`ERROR: El usuario denegó el permiso`". Así el LLM sabe que no debe insistir y busca otra alternativa.
 7. **Sin cliente**: En background o headless el broker no tiene suscriptores: con la política por defecto la petición se deniega; con `unattended="pending"` queda en cola esperando una respuesta externa. Nunca se aprueba sola.
+
+## Roles
+
+El rol es un **techo** que se evalúa al principio de `check()`, después de un
+`DENY` configurado y antes de cualquier `ALLOW`, firma persistida o aprobación
+del broker. No se puede saltar con `always`, `once` ni con el `user_role` que se
+pase por llamada.
+
+| Grupo de tools | ADMIN | OPERATOR | VIEWER |
+|---|---|---|---|
+| Lectura (`read_file`, `read_text_file`, `list_dir`, `list_directory`, `read_document`, `load_skill`, `memory_recall`) | `ALLOW` | `ALLOW` | `ALLOW` |
+| Sensibles (`bash`, `write_file`, `edit_file`) | `ALLOW` | `ASK` | `DENY` |
+| Resto / MCP / desconocidas | `ALLOW` | `ALLOW` | `DENY` |
+
+- **ADMIN** (por defecto): conserva la política actual; `ALLOW` y `always` valen.
+- **OPERATOR**: las tools sensibles siempre exigen aprobación explícita; un
+  `always` permite la llamada actual pero **no** persiste la firma, porque el
+  techo volvería a pedir `ASK`.
+- **VIEWER**: solo lectura; lo desconocido (MCP incluidas) falla cerrado.
+
+La matriz muestra el **techo** del rol. Una política `ASK` (la de por defecto en
+las tools de lectura, salvo que exista una firma o un `ALLOW`) puede pedir
+aprobación aunque el techo sea `ALLOW`: el rol solo puede endurecer la decisión
+(`ASK` o `DENY`), nunca convertir un `ASK` en `ALLOW`.
+
+`/permissions` muestra el rol y la matriz; `/permissions role <admin|operator|
+viewer>` cambia el rol de la sesión actual. Es una ayuda para probar el gate,
+**no** autenticación: el usuario local puede volver a `ADMIN`. Los gates hijos
+heredan el rol del padre al crearse.

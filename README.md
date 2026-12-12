@@ -200,8 +200,8 @@ Comandos disponibles:
   /verbose [on/off]      Muestra/oculta los detalles de la compactación
   /clear                 Limpia el historial de conversación
   /debug [on/off/clear]  Controla el panel de debug
-  /permissions [pending|reply <requestID> <once|always|reject>]
-                         Gestiona permisos guardados y peticiones pendientes
+  /permissions [pending|reply <requestID> <once|always|reject>|role <admin|operator|viewer>]
+                         Gestiona permisos, peticiones pendientes y el rol actual
   /export [formato]      Exporta la conversación (markdown/json)
   /memory [clear/migrate [backend]]      Gestiona la memoria persistente
   /session [list/load/delete/save/new]   Gestiona las sesiones guardadas

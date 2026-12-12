@@ -2,6 +2,16 @@
 
 > Cada tarea registrada debe cumplir `tasks/DEFINITION_OF_DONE.md`: tests/cobertura, pasos de verificación en TUI documentados en `Prueba en TUI`, seguridad, documentación y puerta de commit. Los pasos de las entradas históricas quedan escritos para poder repetirlos; ejecutarlos o confirmarlos antes de proponer cualquier commit.
 
+## P0.3 Restricciones reales por rol en `PermissionGate`
+
+- **Objetivo:** convertir `UserRole` en una restricción efectiva: `VIEWER` solo lectura y `OPERATOR` con aprobación explícita en tools sensibles, incluso con `ALLOW` o firmas persistidas.
+- **Spec:** `SPEC-0003` (`specs/0003-roles-permisos-reales/spec.md`), CA-1..CA-7 verificados; ADR `docs/adr/0005-roles-permission-gate.md`.
+- **Diseño elegido:** el rol es un techo que `PermissionGate.check()` evalúa después de un `DENY` configurado y antes de `ALLOW`, `session_allowed` y el broker. `_role_ceiling()` devuelve `None`/`ASK`/`DENY` según dos grupos explícitos: `_READ_ONLY_TOOLS` y `_SENSITIVE_TOOLS`. `OPERATOR` recibe `ASK` en tools sensibles y un `always` permite la llamada pero no persiste la firma; `VIEWER` recibe `DENY` en todo lo que no sea lectura (MCP y tools desconocidas incluidas, fail-closed); `ADMIN` conserva el comportamiento. La auditoría registra `user_id` y rol en todas las decisiones.
+- **Estado:** Completada. Cambios en `app/core/harness/permissions.py` y `app/tui/commands.py` (`/permissions` muestra rol y matriz; `/permissions role <admin|operator|viewer>` cambia el rol local).
+- **Tests:** `tests/core/test_permission_auth.py` (CA-2..CA-5, CA-7, rol por llamada) y `tests/tui/test_commands.py` (matriz, consulta y cambio de rol, rol inválido, gate ausente). `uv run tom test` → 982 passed, cobertura 100 %.
+- **Prueba en TUI:** `uv run tom dev` y ejecutar `/permissions`: muestra `Rol actual: ADMIN` y la matriz. `/permissions role viewer` confirma el cambio. Con un proveedor real, pedir «usa bash para `echo hola`»: el gate deniega sin abrir aprobación. `/permissions role operator` y repetir: aparece la petición de permiso; responder `always` no debe dejar el permiso guardado en `/permissions` (limpieza: `/permissions role admin`). El arranque con `fake` permite probar el comando y la matriz, pero no emitir tool calls.
+- **DoD:** ✅ tests/cobertura · ✅ TUI documentada · ✅ seguridad · ✅ documentación · ⛔ pendiente de aprobación explícita para commit.
+
 ## P0.2 Edición de una sola ocurrencia en `EditFileTool`
 
 - **Objetivo:** aplicar una edición solo cuando `oldText` aparece exactamente una vez y rechazar sin escribir cuando hay 0 o varias coincidencias.

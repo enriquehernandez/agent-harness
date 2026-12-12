@@ -21,15 +21,6 @@
 
 ## P0 — Bloqueantes (seguridad e integridad de datos)
 
-### P0.3 Roles de permisos sin efecto real (`OPERATOR` y `VIEWER`)
-
-- **Objetivo:** que `UserRole` aporte una restricción real o se elimine; hoy `OPERATOR` se comporta igual que `ADMIN` y `VIEWER` solo se limita cuando la política es `ASK`.
-- **Evidencia:** `app/core/harness/permissions.py`, `PermissionGate._role_allows`: `ADMIN` y `OPERATOR` devuelven `True` en todos los casos; `VIEWER` solo excluye `_SENSITIVE_TOOLS` y un `ALLOW` explícito lo salta. El rol no protege de verdad.
-- **Spec:** pendiente de crear (nivel completo: seguridad).
-- **Criterio de aceptación:** se documenta la matriz de roles (por tool y por política) y se implementa de forma que `VIEWER`/`OPERATOR` no puedan ejecutar tools sensibles aunque exista `ALLOW`; tests de cada rol contra `bash`, `write_file`, `edit_file` y una tool no sensible.
-- **Prueba en TUI prevista:** `/permissions` con cada rol y comprobar que un `VIEWER` recibe `deny` en tools sensibles en lugar de ejecutarlas.
-- **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.
-
 ## P1 — Funcionales y estabilidad
 
 ### P1.1 `metadata={...}` roto en la observación de Langfuse

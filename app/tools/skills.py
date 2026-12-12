@@ -1,6 +1,9 @@
-import json
+import re
 from pathlib import Path
 from app.core.harness.tool import BaseTool, ToolResult
+from app.core.logger import logger
+
+_SKILL_NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 class LoadSkillTool(BaseTool):
@@ -32,7 +35,28 @@ class LoadSkillTool(BaseTool):
         ])
 
     async def run(self, skill_name: str) -> ToolResult:
-        skill_path = self.skills_dir / skill_name / "SKILL.md"
+        if not isinstance(skill_name, str) or not _SKILL_NAME_RE.fullmatch(skill_name):
+            logger.warning("LoadSkillTool: nombre de skill inválido rechazado")
+            return ToolResult(
+                success=False,
+                content="",
+                error=(
+                    f"Nombre de skill no válido: {skill_name!r}. "
+                    "Solo se permiten letras, números, guion y guion bajo."
+                ),
+            )
+
+        try:
+            skills_root = self.skills_dir.resolve()
+            skill_path = (self.skills_dir / skill_name / "SKILL.md").resolve()
+            skill_path.relative_to(skills_root)
+        except (OSError, RuntimeError, ValueError):
+            logger.warning("LoadSkillTool: ruta de skill fuera del directorio de skills")
+            return ToolResult(
+                success=False,
+                content="",
+                error="Acceso denegado: la skill está fuera del directorio permitido.",
+            )
 
         if not skill_path.exists():
             return ToolResult(

@@ -49,14 +49,128 @@ async def test_gate_denies_sensitive_tool_for_viewer(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_gate_allows_sensitive_tool_for_operator_and_admin(tmp_path):
+async def test_viewer_denies_sensitive_even_with_allow_and_persisted(tmp_path):
+    """CA-2: el rol VIEWER es un techo, no una sugerencia."""
+    gate = PermissionGate(persist_file=tmp_path / 'perms.json')
+    gate.policies = {
+        "bash": Decision.ALLOW,
+        "write_file": Decision.ALLOW,
+        "edit_file": Decision.ALLOW,
+        "read_file": Decision.ALLOW,
+    }
+    gate.session_allowed = {"bash:ls", "write_file:x", "edit_file:y"}
+    gate.set_current_user("viewer1", UserRole.VIEWER)
+
+    assert await gate.check("bash", {"command": "ls"}) == Decision.DENY
+    assert await gate.check(
+        "write_file", {"path": "x", "content": "hi"}) == Decision.DENY
+    assert await gate.check(
+        "edit_file", {"path": "y", "edits": []}) == Decision.DENY
+    assert await gate.check("read_file", {"path": "README.md"}) == Decision.ALLOW
+    assert gate.audit_log[-1].user_role == UserRole.VIEWER
+
+
+@pytest.mark.asyncio
+async def test_operator_sensitive_requires_explicit_approval(tmp_path):
+    """CA-3: OPERATOR no auto-autoriza tools sensibles, aunque haya ALLOW/firma."""
+    gate = PermissionGate(persist_file=tmp_path / 'perms.json')
+    gate.policies = {
+        "bash": Decision.ALLOW,
+        "write_file": Decision.ALLOW,
+        "edit_file": Decision.ALLOW,
+        "read_file": Decision.ALLOW,
+    }
+    gate.session_allowed = {"bash:ls", "write_file:x", "edit_file:y"}
+    gate.set_current_user("op1", UserRole.OPERATOR)
+
+    # Sin broker/ask_user, el ASK forzado termina en DENY.
+    assert await gate.check("bash", {"command": "ls"}) == Decision.DENY
+    assert await gate.check(
+        "write_file", {"path": "x", "content": "hi"}) == Decision.DENY
+    assert await gate.check(
+        "edit_file", {"path": "y", "edits": []}) == Decision.DENY
+    # Una tool no sensible sigue su política.
+    assert await gate.check("read_file", {"path": "README.md"}) == Decision.ALLOW
+
+
+@pytest.mark.asyncio
+async def test_operator_sensitive_uses_broker_without_persisting_always(tmp_path):
+    """CA-3: `always` de OPERATOR permite la llamada actual pero no persiste."""
+    broker = PermissionBroker()
+    gate = PermissionGate(
+        persist_file=tmp_path / 'perms.json',
+        policies={"bash": Decision.ALLOW},
+        broker=broker,
+    )
+
+    async def responder(request):
+        broker.reply(request.request_id, "always",
+                    user_id="op1", user_role=UserRole.OPERATOR)
+
+    broker.add_listener(responder)
+    gate.set_current_user("op1", UserRole.OPERATOR)
+
+    assert await gate.check("bash", {"command": "ls"}) == Decision.ALLOW
+    assert "bash:ls" not in gate.session_allowed
+    assert not (tmp_path / 'perms.json').exists()
+
+
+@pytest.mark.asyncio
+async def test_operator_ask_user_once_does_not_persist(tmp_path):
+    """La rama `once` del modal directo tampoco persiste para OPERATOR."""
+    gate = PermissionGate(
+        persist_file=tmp_path / 'perms.json',
+        policies={"bash": Decision.ALLOW},
+    )
+
+    async def responder(*args):
+        return "y"
+
+    gate.ask_user = responder
+    gate.set_current_user("op1", UserRole.OPERATOR)
+
+    assert await gate.check("bash", {"command": "ls"}) == Decision.ALLOW
+    assert "bash:ls" not in gate.session_allowed
+    assert not (tmp_path / 'perms.json').exists()
+
+
+@pytest.mark.asyncio
+async def test_admin_keeps_allow_and_persisted_for_sensitive_tools(tmp_path):
+    """CA-4: ADMIN conserva el comportamiento anterior."""
     gate = PermissionGate(persist_file=tmp_path / 'perms.json')
     gate.policies = {"bash": Decision.ALLOW}
-    gate.set_current_user("op1", UserRole.OPERATOR)
-    assert await gate.check("bash", {"command": "ls"}) == Decision.ALLOW
-
+    gate.session_allowed = {"bash:ls"}
     gate.set_current_user("admin1", UserRole.ADMIN)
+
     assert await gate.check("bash", {"command": "ls"}) == Decision.ALLOW
+    assert gate.audit_log[-1].user_role == UserRole.ADMIN
+
+
+@pytest.mark.asyncio
+async def test_unknown_tool_is_denied_for_viewer_only(tmp_path):
+    """CA-5: las tools desconocidas/MCP fallan cerradas para VIEWER."""
+    gate = PermissionGate(persist_file=tmp_path / 'perms.json')
+    gate.policies = {"mcp__demo": Decision.ALLOW}
+
+    gate.set_current_user("viewer1", UserRole.VIEWER)
+    assert await gate.check("mcp__demo", {}) == Decision.DENY
+
+    gate.set_current_user("op1", UserRole.OPERATOR)
+    assert await gate.check("mcp__demo", {}) == Decision.ALLOW
+
+
+@pytest.mark.asyncio
+async def test_role_override_per_call_also_uses_the_ceiling(tmp_path):
+    """Un `user_role` por llamada no puede saltarse la restricción."""
+    gate = PermissionGate(persist_file=tmp_path / 'perms.json')
+    gate.policies = {"bash": Decision.ALLOW}
+    gate.set_current_user("admin1", UserRole.ADMIN)
+
+    decision = await gate.check(
+        "bash", {"command": "ls"}, user_role=UserRole.VIEWER)
+
+    assert decision == Decision.DENY
+    assert gate.audit_log[-1].user_role == UserRole.VIEWER
 
 
 @pytest.mark.asyncio

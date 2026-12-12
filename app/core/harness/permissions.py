@@ -27,6 +27,15 @@ class UserRole(str, Enum):
 
 
 _SENSITIVE_TOOLS = frozenset({"bash", "write_file", "edit_file"})
+_READ_ONLY_TOOLS = frozenset({
+    "read_file",
+    "read_text_file",
+    "list_dir",
+    "list_directory",
+    "read_document",
+    "load_skill",
+    "memory_recall",
+})
 
 
 class PermissionReply(str, Enum):
@@ -325,13 +334,19 @@ class PermissionGate:
             self.session_id, user_id, user_role.value, request_id,
         )
 
-    def _role_allows(self, tool_name: str, user_role: UserRole) -> bool:
+    def _role_ceiling(self, tool_name: str,
+                      user_role: UserRole) -> Decision | None:
+        """Techo de permisos del rol, independiente de política y firmas.
+
+        Devuelve `None` si el rol no impone nada, `ASK` si la tool exige
+        aprobación explícita y `DENY` si el rol no puede usarla nunca.
+        """
         if user_role == UserRole.ADMIN:
-            return True
+            return None
         if user_role == UserRole.OPERATOR:
-            return True
-        # VIEWER: solo herramientas no sensibles.
-        return tool_name not in _SENSITIVE_TOOLS
+            return Decision.ASK if tool_name in _SENSITIVE_TOOLS else None
+        # VIEWER: solo lectura; lo desconocido (MCP incluidas) falla cerrado.
+        return None if tool_name in _READ_ONLY_TOOLS else Decision.DENY
 
     def child(self, allow: Iterable[str] = (), *,
               session_id: str | None = None) -> "PermissionGate":
@@ -420,10 +435,15 @@ class PermissionGate:
                 new_text = edit.get("newText", "")
                 if not old_text:
                     return "⚠️ edit con 'oldText' vacío: no se puede generar el diff."
-                if old_text in new_content:
-                    new_content = new_content.replace(old_text, new_text)
-                else:
+                occurrences = new_content.count(old_text)
+                if occurrences == 0:
                     return f"⚠️ Text to replace not found: {old_text[:20]}..."
+                if occurrences > 1:
+                    return (
+                        f"⚠️ Text to replace is ambiguous: found {occurrences} "
+                        "occurrences. Provide a unique 'oldText'."
+                    )
+                new_content = new_content.replace(old_text, new_text, 1)
 
             return "".join(
                 difflib.unified_diff(
@@ -466,13 +486,16 @@ class PermissionGate:
                                decision=Decision.DENY, user_id=uid, user_role=role)
             return Decision.DENY
 
-        if not self._role_allows(tool_name, role) and policy == Decision.ASK:
-            # Rol insuficiente para herramientas sensibles.
+        # El rol es un techo: se evalúa antes de `ALLOW`, de las firmas
+        # guardadas y de cualquier aprobación del broker.
+        ceiling = self._role_ceiling(tool_name, role)
+        if ceiling == Decision.DENY:
             self._record_audit(request_id=req_id, tool_name=tool_name, signature=signature,
                                decision=Decision.DENY, user_id=uid, user_role=role)
             return Decision.DENY
+        forced_ask = ceiling == Decision.ASK
 
-        if policy == Decision.ALLOW or self._is_allowed(signature):
+        if not forced_ask and (policy == Decision.ALLOW or self._is_allowed(signature)):
             self._record_audit(request_id=req_id, tool_name=tool_name, signature=signature,
                                decision=Decision.ALLOW, user_id=uid, user_role=role)
             return Decision.ALLOW
@@ -484,8 +507,11 @@ class PermissionGate:
                     self._record_audit(request_id=req_id, tool_name=tool_name, signature=signature,
                                        decision=Decision.DENY, user_id=uid, user_role=role)
                     return Decision.DENY
-                self.session_allowed.add(signature)
-                self._save_persisted_permissions()
+                # Un `always` no puede saltarse el techo del rol: se permite
+                # esta llamada, pero la firma no se persiste ni se auto-aprueba.
+                if not forced_ask:
+                    self.session_allowed.add(signature)
+                    self._save_persisted_permissions()
             decision = Decision.ALLOW if reply in (PermissionReply.ONCE, PermissionReply.ALWAYS) else Decision.DENY
             self._record_audit(request_id=req_id, tool_name=tool_name, signature=signature,
                                decision=reply, user_id=uid, user_role=role)
@@ -506,8 +532,9 @@ class PermissionGate:
                                decision=Decision.ALLOW, user_id=uid, user_role=role)
             return Decision.ALLOW
         elif response.lower() in ("a", "always", "siempre"):
-            self.session_allowed.add(signature)
-            self._save_persisted_permissions()
+            if not forced_ask:
+                self.session_allowed.add(signature)
+                self._save_persisted_permissions()
             self._record_audit(request_id=req_id, tool_name=tool_name, signature=signature,
                                decision=PermissionReply.ALWAYS, user_id=uid, user_role=role)
             return Decision.ALLOW

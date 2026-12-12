@@ -2,6 +2,54 @@
 
 > Cada tarea registrada debe cumplir `tasks/DEFINITION_OF_DONE.md`: tests/cobertura, pasos de verificación en TUI documentados en `Prueba en TUI`, seguridad, documentación y puerta de commit. Los pasos de las entradas históricas quedan escritos para poder repetirlos; ejecutarlos o confirmarlos antes de proponer cualquier commit.
 
+## P1.0 Comando `/review` con subagente aislado
+
+- **Objetivo:** revisar todo el diff de trabajo (índice, worktree y archivos nuevos) en un subagente con contexto limpio y tools de solo lectura, sin editar ni commitear.
+- **Spec:** `SPEC-0004` (`specs/0004-comando-review/spec.md`), CA-1..CA-7 verificados.
+- **Diseño elegido:** `app/tui/review.py` recoge `git diff --cached`, `git diff` y los archivos no rastreados con `git status --porcelain -z --untracked-files=all` (incluye carpetas nuevas y no entrecomilla rutas); omite binarios con byte nulo y symlinks/rutas que resuelven fuera del repo; lee cada archivo nuevo como máximo `MAX_UNTRACKED_BYTES + 1` y limita el diff. Usa `git` con salida en bytes y decodificación tolerante (diffs no UTF-8). Carga `.agents/commands/review.md` (diff como dato no confiable, sin leer secretos) y ejecuta un `AgentLoop` nuevo con `ContextManager` limpio y `NoneStrategy` (la compactación no resume el diff antes de revisarlo), tools de lectura (`REVIEW_TOOL_NAMES`) y un gate hijo que comparte broker/aprobaciones del padre pero fuerza `DENY` en `bash`/`write_file`/`edit_file`. Tras `/model`, crea un cliente con el modelo vigente; `commands.py` cierra ese cliente y el efímero del comando al terminar. Git se ejecuta fuera del gate como lectura local iniciada por el usuario (excepción documentada). `commands.py` enruta `/review [foco]` y muestra progreso, hallazgos o errores sin romper la TUI.
+- **Tests:** `tests/tui/test_review.py` (recolección staged/unstaged/untracked y carpetas nuevas, rutas con espacios/comillas vía `-z`, binarios, truncado con lectura acotada, symlinks, contención, salida no UTF-8, prompt, gate, contexto limpio y sin compactación, subconjunto de tools, ausencia de escritura, provider, modelo de `/model` y cierre del cliente, incluso si el loop falla) y `tests/tui/test_commands.py` (ayuda, éxito, `ReviewError`, error inesperado). `uv run tom test` → **1024 passed, 100.00 % de cobertura**.
+- **Prueba en TUI:** `uv run tom dev`. `/help` muestra `/review [foco]`. Con el árbol limpio, `/review` responde «No hay cambios que revisar.» sin llamar al LLM. Con cambios y un proveedor real, `/review` muestra «Revisando el diff en un subagente aislado...» y luego hallazgos con severidad y `archivo:línea`; `/review seguridad y concurrencia` añade el foco; el repositorio queda intacto. Con `fake` se prueban comando, ayuda y errores, pero no hallazgos reales (no emite tool calls). Revisión real ejecutada sobre el diff de esta tarea con el proveedor configurado; sus hallazgos verificables (carpetas nuevas omitidas, binarios más allá de los primeros 8 KB, symlinks, gate hijo heredando políticas) se corrigieron antes del cierre.
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI documentada · ✅ seguridad (solo lectura, gate `DENY` en escritura, contención de rutas, lectura acotada, prompt que trata el diff como dato no confiable y evita secretos, git fuera del gate documentado) · ✅ documentación (`docs/herramientas.md`, blueprint, README, help) · ⛔ pendiente de aprobación explícita para commit.
+
+## P0.3 Restricciones reales por rol en `PermissionGate`
+
+- **Objetivo:** convertir `UserRole` en una restricción efectiva: `VIEWER` solo lectura y `OPERATOR` con aprobación explícita en tools sensibles, incluso con `ALLOW` o firmas persistidas.
+- **Spec:** `SPEC-0003` (`specs/0003-roles-permisos-reales/spec.md`), CA-1..CA-7 verificados; ADR `docs/adr/0005-roles-permission-gate.md`.
+- **Diseño elegido:** el rol es un techo que `PermissionGate.check()` evalúa después de un `DENY` configurado y antes de `ALLOW`, `session_allowed` y el broker. `_role_ceiling()` devuelve `None`/`ASK`/`DENY` según dos grupos explícitos: `_READ_ONLY_TOOLS` y `_SENSITIVE_TOOLS`. `OPERATOR` recibe `ASK` en tools sensibles y un `always` permite la llamada pero no persiste la firma; `VIEWER` recibe `DENY` en todo lo que no sea lectura (MCP y tools desconocidas incluidas, fail-closed); `ADMIN` conserva el comportamiento. La auditoría registra `user_id` y rol en todas las decisiones.
+- **Estado:** Completada. Cambios en `app/core/harness/permissions.py` y `app/tui/commands.py` (`/permissions` muestra rol y matriz; `/permissions role <admin|operator|viewer>` cambia el rol local).
+- **Tests:** `tests/core/test_permission_auth.py` (CA-2..CA-5, CA-7, rol por llamada) y `tests/tui/test_commands.py` (matriz, consulta y cambio de rol, rol inválido, gate ausente). `uv run tom test` → 982 passed, cobertura 100 %.
+- **Prueba en TUI:** `uv run tom dev` y ejecutar `/permissions`: muestra `Rol actual: ADMIN` y la matriz. `/permissions role viewer` confirma el cambio. Con un proveedor real, pedir «usa bash para `echo hola`»: el gate deniega sin abrir aprobación. `/permissions role operator` y repetir: aparece la petición de permiso; responder `always` no debe dejar el permiso guardado en `/permissions` (limpieza: `/permissions role admin`). El arranque con `fake` permite probar el comando y la matriz, pero no emitir tool calls.
+- **DoD:** ✅ tests/cobertura · ✅ TUI documentada · ✅ seguridad · ✅ documentación · ⛔ pendiente de aprobación explícita para commit.
+
+## P0.2 Edición de una sola ocurrencia en `EditFileTool`
+
+- **Objetivo:** aplicar una edición solo cuando `oldText` aparece exactamente una vez y rechazar sin escribir cuando hay 0 o varias coincidencias.
+- **Spec:** `SPEC-0002` (`specs/0002-edit-file-unica-ocurrencia/spec.md`), CA-1..CA-5 verificados.
+- **Diseño elegido:** `EditFileTool.run` cuenta `content.count(old_text)`; con 0 devuelve «Text to replace not found» y con más de 1, «Text to replace is ambiguous». Los cambios se acumulan en memoria y solo se escriben si todas las ediciones son válidas (`replace(..., 1)`). El diff de `PermissionGate` aplica el mismo criterio para que la vista previa no prometa un reemplazo que la tool rechazará. Los rechazos se registran con `logger.warning` incluyendo `path` y motivo, sin volcar el contenido.
+- **Estado:** Completada. Cambios en `app/tools/filesystem.py` y `app/core/harness/permissions.py`.
+- **Tests:** `tests/core/test_tools.py` (ocurrencia única, ausente, repetida, atomicidad, solapamiento y distinción de errores) y `tests/core/test_permissions.py::test_permission_gate_diff_edit_ambiguous`. `uv run tom test` → 972 passed, cobertura 100%.
+- **Prueba en TUI:** `N/A` con el proveedor `fake` (no emite *tool calls*). Con un proveedor real: crear `prueba_edit.txt` con `dup\ndup\n` en la raíz del repo; pedir «Usa edit_file en prueba_edit.txt para cambiar `dup` por `único`»; el modal de permiso muestra `⚠️ Text to replace is ambiguous` y, tras aprobar, el chat muestra el error y el archivo sigue con `dup\ndup`. Limpieza: borrar `prueba_edit.txt`.
+- **DoD:** ✅ tests/cobertura · ✅ TUI documentada · ✅ integridad de datos · ✅ documentación · ⛔ pendiente de aprobación explícita para commit.
+
+## P0.1 Path traversal en `LoadSkillTool`
+
+- **Objetivo:** impedir que `skill_name` escape de `.agents/skills` y permita leer un `SKILL.md` fuera del directorio previsto.
+- **Spec:** `SPEC-0001` (`specs/0001-load-skill-path-traversal/spec.md`), CA-1..CA-4 verificados.
+- **Diseño elegido:** validación del nombre con `_SKILL_NAME_RE` (`^[A-Za-z0-9_-]+$`) y comprobación de contención con `Path.resolve().relative_to(skills_dir.resolve())`. Los rechazos devuelven `ToolResult(success=False)` y se registran con `logger.warning` sin volcar el nombre ni la ruta.
+- **Estado:** Completada. Cambio en `app/tools/skills.py`.
+- **Tests:** `tests/core/test_tools.py` (CA-1..CA-4, traversal y symlink) y `tests/tui/test_app.py::test_app_expand_skills_rejects_symlink_escape`. `uv run tom test` → 967 passed, cobertura 100%.
+- **Prueba en TUI:** crear un symlink `enlace` dentro de `.agents/skills` que apunte a un directorio temporal con un `SKILL.md` fuera del sandbox; arrancar `uv run tom dev`; escribir `@enlace` y pulsar Enter. Resultado esperado: el chat muestra ``❌ No se pudo cargar la skill `enlace`: Acceso denegado: la skill está fuera del directorio permitido.`` y no aparece el contenido externo. Limpieza: borrar el symlink y el directorio temporal. Verificado también de forma automatizada con `tests/tui/test_app.py::test_app_expand_skills_rejects_symlink_escape`.
+- **DoD:** ✅ tests/cobertura · ✅ TUI · ✅ seguridad · ✅ documentación · ⛔ pendiente de aprobación explícita para commit.
+
+## P2.21 Adopción inicial de Spec-Driven Development (SDD)
+
+- **Objetivo:** incorporar SDD al proyecto (modelo *spec-anchored*, dimensionado por niveles) para que todo cambio relevante parta de una especificación viva y verificable.
+- **Diseño elegido:** se creó `specs/` con `README.md`, `CONSTITUTION.md` y plantillas (`spec.md`, `plan.md`, `tasks.md`); `docs/sdd/README.md` como guía operativa; el ADR `0004-adoptar-spec-driven-development.md`; y documentación detallada en `PRODUCT_BLUEPRINT/04_PROCESO/01_spec_driven_development.md` (tablas, diagramas Mermaid, estados, right-sizing, trazabilidad y estado de adopción). Se añadió la **Definition of Ready** y se amplió el DoD con trazabilidad `CA ↔ test ↔ TUI`. `AGENTS.md` exige ahora spec antes de cambios de comportamiento. Los pilotos `SPEC-0001` (P0.1) y `SPEC-0002` (P0.2) sirven de ejemplo.
+- **Estado:** Completada. Solo documentación y estructura; sin cambios en código de producción.
+- **Tests:** N/A (solo documentación; no se modificó código ni tests).
+- **Prueba en TUI:** N/A (solo documentación).
+- **DoD:** ✅ documentación · N/A tests (sin cambios de código) · N/A TUI · ✅ seguridad (sin secretos) · ⛔ pendiente de aprobación explícita para commit.
+
 ## P2.1 Sanear la suite de tests (seguimiento)
 
 - **Objetivo:** dar aserción observable a los smoke tests cuyo contrato era solo “no lanza excepción”, para que la suite no tenga tests vacíos de sentido.

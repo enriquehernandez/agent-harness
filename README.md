@@ -200,8 +200,9 @@ Comandos disponibles:
   /verbose [on/off]      Muestra/oculta los detalles de la compactación
   /clear                 Limpia el historial de conversación
   /debug [on/off/clear]  Controla el panel de debug
-  /permissions [pending|reply <requestID> <once|always|reject>]
-                         Gestiona permisos guardados y peticiones pendientes
+  /review [foco]         Revisa el diff en un subagente aislado de solo lectura
+  /permissions [pending|reply <requestID> <once|always|reject>|role <admin|operator|viewer>]
+                         Gestiona permisos, peticiones pendientes y el rol actual
   /export [formato]      Exporta la conversación (markdown/json)
   /memory [clear/migrate [backend]]      Gestiona la memoria persistente
   /session [list/load/delete/save/new]   Gestiona las sesiones guardadas
@@ -287,6 +288,27 @@ El Harness puede conectarse a cualquier servidor MCP. El archivo `mcp_config.jso
 Al arrancar la TUI, el agente descubrirá e integrará automáticamente las herramientas expuestas por el servidor, con nombres `mcp_<servidor>_<tool>`. Cada llamada remota usa `TOOL_TIMEOUT` (30 s por defecto) y, si el servidor cae, se reconecta con backoff exponencial. Los servidores externos se fijan a una versión concreta y solo reciben un entorno mínimo de ejecución: las credenciales del Harness nunca se heredan. Si un servidor necesita una variable del proceso, declárala en `"allowed_env": ["NOMBRE"]` dentro de su configuración.
 
 Los servidores `uvx` se lanzan con `scripts/uvx_mcp_wrapper.sh`. En macOS Intel ese wrapper fija `cryptography==48.0.0`, la última versión con wheel `universal2`: desde la 49 solo hay wheels `arm64` y `uvx` compilaría la dependencia desde el sdist (~40 s), agotando el handshake y retrasando el arranque más de un minuto. `MCP_CONNECT_TIMEOUT` es de 30 s para absorber la primera instalación de un servidor.
+
+## 📐 Spec-Driven Development (SDD)
+
+> **Siglas:** SDD = Spec-Driven Development · CA = criterio de aceptación · ADR = architecture decision record · TDD = Test-Driven Development.
+
+El proyecto adopta **Spec-Driven Development** en su variante *spec-anchored*: los cambios relevantes empiezan con una especificación versionada en `specs/`, que captura intención, criterios de aceptación y casos borde, y evoluciona junto al código. Los tests son el puente de validación.
+
+- [`specs/README.md`](specs/README.md) — método, niveles (ligero/estándar/completo) e índice de specs.
+- [`specs/CONSTITUTION.md`](specs/CONSTITUTION.md) — principios y quality gates.
+- [`docs/sdd/README.md`](docs/sdd/README.md) — guía operativa corta.
+- [`PRODUCT_BLUEPRINT/04_PROCESO/01_spec_driven_development.md`](PRODUCT_BLUEPRINT/04_PROCESO/01_spec_driven_development.md) — método completo con diagramas y tablas.
+
+| Tipo de cambio | `spec.md` | `plan.md` | `tasks.md` | ADR |
+|---|---|---|---|---|
+| Typo, docs, refactor mecánico | ❌ | ❌ | ❌ | ❌ |
+| Bugfix acotado | Ligero | ❌ | ❌ | ❌ |
+| Feature pequeña | ✅ | En el spec | En el spec | ❌ |
+| Feature media/grande | ✅ | ✅ | ✅ | Si toca arquitectura |
+| Arquitectura / seguridad / datos | ✅ | ✅ | ✅ | ✅ |
+
+La decisión está registrada en [`docs/adr/0004-adoptar-spec-driven-development.md`](docs/adr/0004-adoptar-spec-driven-development.md).
 
 ## 🧪 Testing y Calidad
 

@@ -965,6 +965,31 @@ async def test_app_expand_skills():
 
 
 @pytest.mark.asyncio
+async def test_app_expand_skills_rejects_symlink_escape(tmp_path, monkeypatch):
+    """TUI: una skill que escapa de .agents/skills muestra el rechazo en el chat."""
+    skills_dir = tmp_path / ".agents" / "skills"
+    skills_dir.mkdir(parents=True)
+    outside = tmp_path / "fuera"
+    outside.mkdir()
+    (outside / "SKILL.md").write_text("CONTENIDO FUERA DE SKILLS")
+    try:
+        (skills_dir / "enlace").symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("El sistema no soporta enlaces simbólicos")
+    monkeypatch.chdir(tmp_path)
+
+    app = AgentHarnessApp()
+    with patch.object(app, "initialize_agent", new_callable=AsyncMock):
+        async with app.run_test() as pilot:
+            res = await app._expand_skills("@enlace")
+
+            assert "CONTENIDO FUERA DE SKILLS" not in res
+            scroll = app.query_one("#chat-scroll")
+            assert any("Acceso denegado" in str(child.render())
+                       for child in scroll.children)
+
+
+@pytest.mark.asyncio
 async def test_app_request_permission_long_diff():
     """Cubre app.py líneas 561-563: truncado de diff largo."""
     app = AgentHarnessApp()

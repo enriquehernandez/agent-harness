@@ -114,6 +114,60 @@ async def test_cmd_permissions_role_without_gate(mock_app, ctx):
 
 
 @pytest.mark.asyncio
+async def test_cmd_review_reports_findings(mock_app, ctx):
+    with patch("app.tui.commands.run_review",
+               AsyncMock(return_value="**[IMPORTANTE]** falta un test")):
+        assert await handle_command(
+            "/review seguridad", ctx, {"provider": "fake"}, None, mock_app) is True
+
+    mock_app.write_to_chat.assert_any_call(
+        "🔎 Revisando el diff en un subagente aislado...", type="system")
+    assert "falta un test" in mock_app.write_to_chat.call_args[0][0]
+    assert "Revisión independiente" in mock_app.write_to_chat.call_args[0][0]
+
+
+@pytest.mark.asyncio
+async def test_cmd_review_closes_ephemeral_command_llm(mock_app, ctx):
+    llm = MagicMock()
+    with patch("app.tui.commands.run_review",
+               AsyncMock(return_value="ok")), \
+            patch("app.tui.commands.close_llm", AsyncMock()) as close:
+        assert await handle_command(
+            "/review", ctx, {"provider": "fake"}, llm, mock_app) is True
+
+    close.assert_awaited_once_with(llm)
+
+
+@pytest.mark.asyncio
+async def test_cmd_review_reports_review_error(mock_app, ctx):
+    from app.tui.review import ReviewError
+
+    with patch("app.tui.commands.run_review",
+               AsyncMock(side_effect=ReviewError("No hay cambios que revisar."))):
+        assert await handle_command("/review", ctx, {}, None, mock_app) is True
+
+    assert "No hay cambios" in mock_app.write_to_chat.call_args[0][0]
+
+
+@pytest.mark.asyncio
+async def test_cmd_review_reports_unexpected_error(mock_app, ctx):
+    with patch("app.tui.commands.run_review",
+               AsyncMock(side_effect=RuntimeError("boom"))):
+        assert await handle_command("/review", ctx, {}, None, mock_app) is True
+
+    assert "Error en la revisión" in mock_app.write_to_chat.call_args[0][0]
+
+
+@pytest.mark.asyncio
+async def test_cmd_review_appears_in_help_and_autocomplete(mock_app, ctx):
+    assert "/review" in AVAILABLE_COMMANDS
+
+    assert await handle_command("/help", ctx, {}, None, mock_app) is True
+
+    assert "`/review [foco]`" in mock_app.write_to_chat.call_args[0][0]
+
+
+@pytest.mark.asyncio
 async def test_cmd_help(mock_app, ctx):
     assert await handle_command("/help", ctx, {}, None, mock_app) is True
     assert "Comandos Disponibles" in mock_app.write_to_chat.call_args[0][0]

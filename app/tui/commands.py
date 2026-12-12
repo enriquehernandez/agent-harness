@@ -8,6 +8,7 @@ from app.core.logger import logger
 from app.core.harness.context import ContextManager
 from app.core.harness.hooks import hook_manager
 from app.core.harness.permissions import UserRole
+from app.tui.review import ReviewError, run_review
 from app.core.llm.registry import list_providers
 from app.core.llm.base import BaseLLM
 from app.core.llm import close_llm, get_llm
@@ -78,6 +79,7 @@ def _role_summary(gate) -> str:
 AVAILABLE_COMMANDS = [
     "/help", "/shortcuts", "/model", "/provider", "/tools", "/subagents",
     "/skills", "/hooks", "/reload", "/tokens", "/compact", "/verbose", "/clear", "/debug",
+    "/review",
     "/permissions", "/export", "/config", "/session", "/memory", "/doctor", "/trace", "/cost", "/quit",
     *MODE_INSTRUCTIONS,
 ]
@@ -121,6 +123,7 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
             "| `/verbose [on/off]` | Muestra/oculta los detalles de la compactación |\n"
             "| `/clear` | Limpia el historial de conversación |\n"
             "| `/debug [on/off/clear]` | Controla el panel de debug |\n"
+            "| `/review [foco]` | Revisa el diff en un subagente aislado de solo lectura |\n"
             "| `/permissions` | Muestra el rol actual, la matriz y los permisos guardados |\n"
             "| `/permissions role [admin/operator/viewer]` | Consulta o cambia el rol local (no es autenticación) |\n"
             "| `/permissions [pending/reply <requestID> <once/always/reject>]` | Lista o responde peticiones pendientes |\n"
@@ -752,6 +755,29 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
             status = ("ACTIVADO" if getattr(app, "debug_mode", False)
                       else "DESACTIVADO")
             await app.write_to_chat(f"🪲 **Debug:** `{status}`\nUsa `/debug on`, `/debug off` o `/debug clear`.", type="system")
+        return True
+
+    elif cmd == "/review":
+        focus = " ".join(parts[1:]).strip()
+        await app.write_to_chat(
+            "🔎 Revisando el diff en un subagente aislado...", type="system")
+        try:
+            answer = await run_review(
+                app=app, state=state, llm=llm, focus=focus)
+        except ReviewError as exc:
+            await app.write_to_chat(f"⚠️ {exc}", type="system")
+            return True
+        except Exception as exc:
+            await app.write_to_chat(
+                f"❌ Error en la revisión: {exc}", type="system")
+            return True
+        finally:
+            # `app.py` crea un cliente por comando; `/review` puede tenerlo vivo
+            # varios minutos, así que lo cerramos al terminar (también si falla).
+            await close_llm(llm)
+
+        await app.write_to_chat(
+            f"### 🔎 Revisión independiente\n\n{answer}", type="agent")
         return True
 
     elif cmd == "/permissions":

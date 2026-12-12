@@ -109,6 +109,7 @@ En el test se referencia el CA (`# CA-1`) o se documenta en `tasks/completadas.m
 | [0001](0001-load-skill-path-traversal/spec.md) | Validar `skill_name` en `LoadSkillTool` | `done` | P0.1 | — |
 | [0002](0002-edit-file-unica-ocurrencia/spec.md) | Edición de una sola ocurrencia en `EditFileTool` | `done` | P0.2 | — |
 | [0003](0003-roles-permisos-reales/spec.md) | Restricciones reales por rol en `PermissionGate` | `done` | P0.3 | [plan](0003-roles-permisos-reales/plan.md) |
+| [0004](0004-comando-review/spec.md) | Comando `/review` con subagente aislado | `done` | P1.0 | [plan](0004-comando-review/plan.md) |
 
 > Los specs nuevos se añaden a esta tabla al crearse. El estado se actualiza al cambiar de fase.
 

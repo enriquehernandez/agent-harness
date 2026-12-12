@@ -200,6 +200,7 @@ Comandos disponibles:
   /verbose [on/off]      Muestra/oculta los detalles de la compactación
   /clear                 Limpia el historial de conversación
   /debug [on/off/clear]  Controla el panel de debug
+  /review [foco]         Revisa el diff en un subagente aislado de solo lectura
   /permissions [pending|reply <requestID> <once|always|reject>|role <admin|operator|viewer>]
                          Gestiona permisos, peticiones pendientes y el rol actual
   /export [formato]      Exporta la conversación (markdown/json)

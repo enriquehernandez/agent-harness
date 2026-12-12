@@ -15,3 +15,33 @@ Cuando el Orquestador la invoca:
 - **Ahorro de Tokens:** El agente principal no ve todo el proceso de lectura del subagente, solo el resultado final.
 - **Seguridad:** El subagente tiene un conjunto de herramientas limitado (Principio de Menor Privilegio).
 - **Modularidad:** Puedes crear diferentes subagentes (Reviewer, Documentador, Tester) y registrarlos como herramientas.
+
+## Variante: `/review` de solo lectura
+
+El comando `/review` usa el mismo patrón de subagente aislado, pero sin pasar
+por el LLM principal. `app/tui/review.py`:
+
+1. Recoge el diff de trabajo (`git diff --cached`, `git diff` y archivos no
+   rastreados, incluidos los de carpetas nuevas) y lo limita a un tamaño máximo.
+   Los archivos nuevos se leen con tope y el contexto del revisor usa
+   `NoneStrategy`, de modo que la compactación no resuma el diff antes de la
+   revisión. Es una lectura local iniciada por el usuario y se ejecuta fuera del
+   `PermissionGate`; el LLM del revisor no recibe `bash`.
+2. Carga las instrucciones de `.agents/commands/review.md`, que tratan el diff y
+   los archivos como datos no confiables y evitan leer secretos.
+3. Crea un `ContextManager` nuevo (sin el historial de la conversación) y un
+   `ToolRegistry` con un subconjunto de lectura de archivos: `read_file`,
+   `read_text_file`, `list_dir`, `list_directory` y `read_document`. No carga
+   skills ni memoria.
+4. Ejecuta un `AgentLoop` nuevo y devuelve los hallazgos al chat. Si el usuario
+   cambió de modelo con `/model`, crea un cliente para ese modelo y lo cierra al
+   terminar; el `llm` que recibe la TUI usa el modelo por defecto del proveedor.
+
+El gate hijo comparte el broker y las aprobaciones del padre y marca las tools
+de lectura como `ALLOW`; además fuerza `DENY` para `bash`, `write_file` y
+`edit_file` aunque el padre los permita, y esas tools tampoco se registran en el
+subagente, así que la revisión no puede modificar el repositorio. Los binarios
+(byte nulo) se omiten con aviso y los symlinks que salen del repositorio se
+descartan. Es un revisor de solo lectura: si el usuario quiere aplicar cambios,
+debe pedírselo después al agente principal. Los diffs vacíos, los directorios
+fuera de git y los fallos del LLM se reportan como mensajes de sistema.

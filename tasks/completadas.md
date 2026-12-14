@@ -2,6 +2,16 @@
 
 > Cada tarea registrada debe cumplir `tasks/DEFINITION_OF_DONE.md`: tests/cobertura, pasos de verificación en TUI documentados en `Prueba en TUI`, seguridad, documentación y puerta de commit. Los pasos de las entradas históricas quedan escritos para poder repetirlos; ejecutarlos o confirmarlos antes de proponer cualquier commit.
 
+## P1.1 `metadata={...}` roto en la observación de Langfuse
+
+- **Objetivo:** eliminar el placeholder que envía un `set` con `Ellipsis` como `metadata` a Langfuse y enviar un `dict` real con el contexto del turno.
+- **Spec:** `SPEC-0005` (`specs/0005-metadata-langfuse-dict/spec.md`), CA-1 y CA-2 verificados.
+- **Diseño elegido:** `AgentLoop.stream` pasa a `start_as_current_observation` una metadata compuesta por `provider` (`self.provider_name`), `model` (`llm.model_name` o `"unknown"`) y `max_iterations`. No incluye prompts, secretos ni datos personales. El camino sin credenciales (`langfuse is None`) no abre observación y mantiene el stream intacto.
+- **Estado:** Completada. Cambios en `app/core/harness/loop.py` y `docs/herramientas.md`.
+- **Tests:** TDD: el test nuevo falló antes del arreglo con `{Ellipsis}`. `tests/core/test_agent_loop.py::test_loop_stream_sends_dict_metadata_to_langfuse` verifica el tipo y los valores, y `test_loop_stream_without_langfuse_skips_observation` cubre el camino sin Langfuse. `uv run tom test` → **1026 passed, 100.00 % de cobertura**.
+- **Prueba en TUI:** `AgentHarnessApp().run_test()` con `LLM_PROVIDER=fake`, `MEMORY_BACKEND=memory`, `DATA_DIR` temporal y `LANGFUSE_PUBLIC_KEY`/`LANGFUSE_SECRET_KEY` vacías: un turno con `usage` 100/20/120 siguió sin errores y `/trace` mostró `### 📊 Traza del Último Turno`, modelo `fake-model` y total `120`. En la misma prueba, con un Langfuse simulado, `start_as_current_observation` recibió `{'provider': 'openrouter', 'model': 'fake-model', 'max_iterations': 3}`. Datos temporales borrados; sin llamadas de red ni secretos.
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI documentada · ✅ seguridad (metadata sin contenido del usuario ni secretos) · ✅ documentación (`docs/herramientas.md`, spec) · ⛔ pendiente de aprobación explícita para commit.
+
 ## P1.0 Comando `/review` con subagente aislado
 
 - **Objetivo:** revisar todo el diff de trabajo (índice, worktree y archivos nuevos) en un subagente con contexto limpio y tools de solo lectura, sin editar ni commitear.

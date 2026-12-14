@@ -1,6 +1,6 @@
 # Tarea Actual
 
-Sin tareas activas. La última tarea cerrada (P1.0, `/review`) está registrada en `tasks/completadas.md` y el inventario pendiente, en `tasks/pendientes.md`.
+Sin tareas activas. La última tarea cerrada (P1.1, metadata de Langfuse) está registrada en `tasks/completadas.md` y el inventario pendiente, en `tasks/pendientes.md`.
 
 ## Plantilla para una tarea en curso
 

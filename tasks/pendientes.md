@@ -23,14 +23,6 @@
 
 ## P1 — Funcionales y estabilidad
 
-### P1.1 `metadata={...}` roto en la observación de Langfuse
-
-- **Objetivo:** eliminar el placeholder que envía un `set` con `Ellipsis` como `metadata` a Langfuse.
-- **Evidencia:** `app/core/harness/loop.py`, `AgentLoop.stream` pasa `metadata={...}` a `start_as_current_observation`; no es un `dict` y rompe la traza de la generación `agent_stream`.
-- **Criterio de aceptación:** se envía un `dict` real (p. ej. `provider`, `model`, `max_iterations` o `{}`) y se añade un test que verifique el tipo/valor recibido.
-- **Prueba en TUI prevista:** `/trace` con `LLM_PROVIDER=fake` y Langfuse desactivado no debe romper; con claves configuradas, la generación muestra metadata válida.
-- **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.
-
 ### P1.2 Doble registro de las tools de memoria
 
 - **Objetivo:** que las tools `memory_save`/`memory_recall` tengan una única fuente de registro.

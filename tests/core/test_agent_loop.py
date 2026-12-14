@@ -451,6 +451,49 @@ async def test_loop_stream_result_and_langfuse_share_cost_breakdown(
 
 
 @pytest.mark.asyncio
+async def test_loop_stream_sends_dict_metadata_to_langfuse(
+        fake_llm, basic_registry):
+    """Langfuse recibe metadata real (dict), no el placeholder `{...}`. CA-1"""
+    from app.core.harness import loop as loop_module
+
+    observation_cm = MagicMock()
+    observation_cm.__enter__.return_value = MagicMock()
+    langfuse = MagicMock()
+    langfuse.start_as_current_observation.return_value = observation_cm
+    loop = AgentLoop(
+        llm=fake_llm,
+        tools=basic_registry,
+        max_iterations=3,
+        provider_name="openrouter",
+    )
+
+    with patch.object(loop_module, "langfuse", langfuse):
+        _ = [event async for event in loop.stream("Hola")]
+
+    metadata = langfuse.start_as_current_observation.call_args.kwargs["metadata"]
+    assert isinstance(metadata, dict)
+    assert metadata == {
+        "provider": "openrouter",
+        "model": "fake-model",
+        "max_iterations": 3,
+    }
+
+
+@pytest.mark.asyncio
+async def test_loop_stream_without_langfuse_skips_observation(
+        fake_llm, basic_registry):
+    """Sin credenciales no se abre observación y el stream sigue normal. CA-2"""
+    from app.core.harness import loop as loop_module
+
+    with patch.object(loop_module, "langfuse", None):
+        loop = AgentLoop(llm=fake_llm, tools=basic_registry)
+        events = [event async for event in loop.stream("Hola")]
+
+    assert [event.type for event in events] == ["text_chunk", "result"]
+    assert events[-1].data["final_answer"] == "Simulated response by FakeLLM."
+
+
+@pytest.mark.asyncio
 async def test_loop_run_exposes_breakdown_and_last_call_usage(
         fake_llm, basic_registry):
     """El resultado headless separa consumo del turno y de la última llamada."""

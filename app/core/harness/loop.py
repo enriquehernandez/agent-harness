@@ -248,7 +248,11 @@ class AgentLoop:
                 name="agent_stream",
                 model=getattr(self.llm, "model_name", "unknown"),
                 input=user_input,
-                metadata={...},
+                metadata={
+                    "provider": self.provider_name,
+                    "model": getattr(self.llm, "model_name", "unknown"),
+                    "max_iterations": self.max_iterations,
+                },
             )
             generation = generation_cm.__enter__()
 

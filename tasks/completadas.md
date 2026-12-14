@@ -2,6 +2,16 @@
 
 > Cada tarea registrada debe cumplir `tasks/DEFINITION_OF_DONE.md`: tests/cobertura, pasos de verificación en TUI documentados en `Prueba en TUI`, seguridad, documentación y puerta de commit. Los pasos de las entradas históricas quedan escritos para poder repetirlos; ejecutarlos o confirmarlos antes de proponer cualquier commit.
 
+## P1.2 Doble registro de las tools de memoria
+
+- **Objetivo:** que las tools `memory_save`/`memory_recall` tengan una única fuente de registro.
+- **Spec:** N/A (bugfix acotado: duplicado de registro entre `register_core_tools` y `app/tui/app.py`; cambio localizado).
+- **Diseño elegido:** se eliminó el registro manual duplicado en `app/tui/app.py` (ya se registran en `app/tools/__init__.py::register_core_tools` cuando hay `memory_store`). Se añadió test en `tests/test_init_files.py::test_register_core_tools_with_memory` que verifica que `memory_save`/`memory_recall` aparecen exactamente una vez en `registry.names()` y en `registry.all_schemas()`.
+- **Estado:** Completada. Cambios en `app/tui/app.py` y `tests/test_init_files.py`.
+- **Tests:** `uv run pytest tests/test_init_files.py -q` (11 passed) y `uv run tom test` → **1026 passed, 100.00 % de cobertura**.
+- **Prueba en TUI:** `uv run tom dev`. Ejecutar `/tools` y verificar que `memory_save` y `memory_recall` aparecen una sola vez. El arranque no debe duplicar entradas.
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI documentada · ✅ seguridad (sin cambios de superficie de ataque) · ✅ documentación (no requiere cambios) · ⛔ pendiente de aprobación explícita para commit.
+
 ## P1.1 `metadata={...}` roto en la observación de Langfuse
 
 - **Objetivo:** eliminar el placeholder que envía un `set` con `Ellipsis` como `metadata` a Langfuse y enviar un `dict` real con el contexto del turno.

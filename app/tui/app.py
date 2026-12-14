@@ -188,10 +188,6 @@ class AgentHarnessApp(App):
         register_core_tools(
             self.registry, memory_store=memory_store, mcp_clients=self.mcp_clients)
 
-        from app.tools.memory import MemorySaveTool, MemoryRecallTool
-        self.registry.register(MemorySaveTool(store=memory_store))
-        self.registry.register(MemoryRecallTool(store=memory_store))
-
         # 3. MCP
         config_path = Path("mcp_config.json")
         if config_path.exists():

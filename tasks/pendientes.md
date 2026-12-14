@@ -23,14 +23,6 @@
 
 ## P1 — Funcionales y estabilidad
 
-### P1.2 Doble registro de las tools de memoria
-
-- **Objetivo:** que las tools `memory_save`/`memory_recall` tengan una única fuente de registro.
-- **Evidencia:** `app/tui/app.py` vuelve a registrar `MemorySaveTool`/`MemoryRecallTool` después de que `register_core_tools` (`app/tools/__init__.py`) ya las haya añadido; se sobrescriben en el `ToolRegistry`.
-- **Criterio de aceptación:** se elimina el registro duplicado y se añade un test que verifique que cada tool de memoria aparece exactamente una vez en el esquema enviado al LLM.
-- **Prueba en TUI prevista:** `/tools` lista `memory_save`/`memory_recall` una sola vez y el arranque no duplica entradas.
-- **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.
-
 ### P1.3 Fuga de clientes LLM y MCP en `/reload tools`
 
 - **Objetivo:** cerrar los clientes previos antes de re-inicializar el agente para no dejar conexiones ni procesos MCP vivos.

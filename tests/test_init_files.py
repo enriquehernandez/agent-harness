@@ -49,8 +49,15 @@ def test_register_core_tools_with_memory():
     memory_store = MagicMock(spec=SQLiteStore)
     register_core_tools(registry, memory_store=memory_store)
 
-    assert "memory_save" in registry.names()
-    assert "memory_recall" in registry.names()
+    names = registry.names()
+    assert names.count("memory_save") == 1
+    assert names.count("memory_recall") == 1
+    schema_names = [
+        s.get("function", {}).get("name") or s.get("name")
+        for s in registry.all_schemas()
+    ]
+    assert schema_names.count("memory_save") == 1
+    assert schema_names.count("memory_recall") == 1
 
 
 def test_tom_test_enforces_full_coverage():

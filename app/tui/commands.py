@@ -502,6 +502,7 @@ async def handle_command(command: str, ctx: ContextManager, state: dict, llm: Ba
 
         elif target == "tools":
             previous_ctx = app.ctx
+            await app._close_llms()
             for client in reversed(getattr(app, "mcp_clients", [])):
                 try:
                     await client.disconnect()

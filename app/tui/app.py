@@ -825,7 +825,10 @@ class AgentHarnessApp(App):
             if id(llm) in seen:
                 continue
             seen.add(id(llm))
-            await close_llm(llm)
+            try:
+                await close_llm(llm)
+            except Exception:
+                logger.warning("Error cerrando cliente LLM al recargar/cerrar", exc_info=True)
 
     async def on_unmount(self) -> None:
         if self.ctx:

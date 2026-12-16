@@ -25,6 +25,7 @@ def mock_app():
         "bash", "read_file", "delegate_to_reviewer"]
     app.mcp_clients = []
     app.initialize_agent = AsyncMock()
+    app._close_llms = AsyncMock()
     mock_tool = MagicMock()
     mock_tool.description = "[MCP] Read a file"
     app.registry.get.return_value = mock_tool
@@ -295,6 +296,7 @@ async def test_cmd_reload_tools_disconnects_mcp_clients(mock_app, ctx):
 
     await handle_command("/reload tools", ctx, {}, None, mock_app)
 
+    mock_app._close_llms.assert_awaited_once()
     assert mock_app.mcp_clients == []
     for client in clients:
         client.disconnect.assert_awaited_once()

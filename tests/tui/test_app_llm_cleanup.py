@@ -71,3 +71,18 @@ async def test_on_unmount_tolerates_partial_initialization(tmp_path, monkeypatch
 
     await app.on_unmount()
     assert True  # desmontar sin inicializar no lanza excepción
+
+
+@pytest.mark.asyncio
+async def test_close_llms_tolerates_close_errors(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    app = AgentHarnessApp()
+    bad_llm = MagicMock()
+    bad_llm.close = AsyncMock(side_effect=RuntimeError("boom"))
+    app.agent_loop = MagicMock(llm=bad_llm)
+    app.critic_tool = None
+    app.registry = None
+
+    with patch("app.tui.app.close_llm", AsyncMock(side_effect=RuntimeError("boom"))):
+        await app._close_llms()  # no debe lanzar
+

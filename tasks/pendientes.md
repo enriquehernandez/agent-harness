@@ -23,14 +23,6 @@
 
 ## P1 — Funcionales y estabilidad
 
-### P1.3 Fuga de clientes LLM y MCP en `/reload tools`
-
-- **Objetivo:** cerrar los clientes previos antes de re-inicializar el agente para no dejar conexiones ni procesos MCP vivos.
-- **Evidencia:** `app/tui/app.py`, el camino de `/reload tools` llama a `initialize_agent()` sin invocar `close_llm` ni cerrar los `MCPClient` anteriores, aunque `close_llm` ya existe.
-- **Criterio de aceptación:** el reload cierra LLM y clientes MCP previos (tolerando fallos) y se añade un test que verifique que se llamó a los cierres y que el registry nuevo queda operativo.
-- **Prueba en TUI prevista:** ejecutar `/reload tools` dos veces y comprobar que no se acumulan procesos MCP y que las tools siguen respondiendo.
-- **DoD:** ⛔ pendiente — se marca ✅ al cerrar en `tasks/completadas.md`.
-
 ### P1.4 Contrato de `BaseLLM.stream_chat` (Liskov)
 
 - **Objetivo:** alinear el tipo declarado con lo que realmente emiten los proveedores.

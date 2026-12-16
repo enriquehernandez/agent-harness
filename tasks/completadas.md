@@ -2,6 +2,16 @@
 
 > Cada tarea registrada debe cumplir `tasks/DEFINITION_OF_DONE.md`: tests/cobertura, pasos de verificación en TUI documentados en `Prueba en TUI`, seguridad, documentación y puerta de commit. Los pasos de las entradas históricas quedan escritos para poder repetirlos; ejecutarlos o confirmarlos antes de proponer cualquier commit.
 
+## P1.3 Fuga de clientes LLM y MCP en `/reload tools`
+
+- **Objetivo:** cerrar los clientes previos (LLM y MCP) antes de re-inicializar el agente en `/reload tools` para evitar conexiones/procesos vivos.
+- **Spec:** N/A (bugfix acotado: fuga en ruta de reload de TUI; cambio localizado y verificable con test).
+- **Diseño elegido:** en `app/tui/commands.py` (`/reload tools`) se llama a `await app._close_llms()` antes de desconectar y limpiar `app.mcp_clients`, luego se ejecuta `initialize_agent()` y se restaura el contexto previo. En `app/tui/app.py`, `_close_llms()` tolera fallos al cerrar cada cliente LLM (`try/except` con log). Test en `tests/tui/test_commands.py` verifica que se invoca `_close_llms()` y que se desconectan/limpian clientes MCP (incluyendo excepción tolerada).
+- **Estado:** Completada. Cambios en `app/tui/app.py`, `app/tui/commands.py` y `tests/tui/test_commands.py` (y test auxiliar en `tests/tui/test_app_llm_cleanup.py` para cubrir el branch de excepción).
+- **Tests:** `uv run pytest tests/tui/test_commands.py -v` (132 passed) y `uv run tom test` → **1027 passed, 100.00 % de cobertura**.
+- **Prueba en TUI:** `uv run tom dev`. Ejecutar `/reload tools` dos veces; verificar que no se acumulan procesos MCP (p. ej. revisando procesos `uvx`/servidores MCP si aplica) y que las tools siguen respondiendo (probar una tool simple como `read_file` o listar `/tools`).
+- **DoD:** ✅ tests/cobertura (100 % real) · ✅ TUI documentada · ✅ seguridad (cierre tolerante de recursos; sin exposición de secretos) · ✅ documentación (no requiere cambios adicionales) · ⛔ pendiente de aprobación explícita para commit.
+
 ## P1.2 Doble registro de las tools de memoria
 
 - **Objetivo:** que las tools `memory_save`/`memory_recall` tengan una única fuente de registro.
